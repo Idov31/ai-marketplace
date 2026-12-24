@@ -51,6 +51,7 @@ export async function discoverInstalledPackages(options: AutoDiscoveryOptions): 
       if (packageType === "mcp") {
         continue;
       }
+      if (platform === "opencode" && packageType === "agent") continue;
       const root = platform === "opencode" && packageType === "skill" && options.scope === "global" ? ".config/opencode/skills" : installRootRelativePath(platform, packageType, options.config.platformPathOverrides);
       await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, root, true);
       await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, offloadRootRelativePath(platform, packageType), false);
