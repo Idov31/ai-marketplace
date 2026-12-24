@@ -67,10 +67,10 @@ internal sealed class SidecarSupervisor : IDisposable
             var initialize = new JObject
             {
                 ["protocolVersion"] = ProtocolClient.ProtocolVersion,
-                ["runtimeVersion"] = "1.1.0",
+                ["runtimeVersion"] = "1.2.0",
                 ["host"] = "visualstudio",
                 ["hostVersion"] = typeof(Microsoft.VisualStudio.Shell.AsyncPackage).Assembly.GetName().Version?.ToString() ?? "17",
-                ["extensionVersion"] = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0",
+                ["extensionVersion"] = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.0",
                 ["userRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 ["platform"] = options.PlatformId,
                 ["capabilities"] = new JArray("credentials", "configuration", "notifications", "external-links")
@@ -80,7 +80,7 @@ internal sealed class SidecarSupervisor : IDisposable
             if (workspaceRoot is not null) initialize["workspaceRoot"] = workspaceRoot;
             var response = await protocol.RequestAsync("initialize", initialize, timeout.Token).ConfigureAwait(false);
             if (response.Value<int?>("protocolVersion") != ProtocolClient.ProtocolVersion
-                || response.Value<string>("runtimeVersion") != "1.1.0"
+                || response.Value<string>("runtimeVersion") != "1.2.0"
                 || response.Value<string>("platform") != options.PlatformId)
                 throw new InvalidDataException("Sidecar handshake response is incompatible with this extension.");
             var parsed = ValidateLaunchUrl(response.Value<string>("launchUrl"));

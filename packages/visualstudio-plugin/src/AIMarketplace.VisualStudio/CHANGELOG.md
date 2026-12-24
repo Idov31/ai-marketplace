@@ -1,5 +1,9 @@
 # AI Marketplace for Visual Studio
 
+## 1.2.0
+
+- Added OpenCode support for skills, agents, and MCP packages.
+
 ## 1.1.0
 
 - Routed routine catalog progress and loaded-package messages to the AI Marketplace

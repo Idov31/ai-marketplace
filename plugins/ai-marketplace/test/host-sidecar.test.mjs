@@ -40,7 +40,7 @@ test("Visual Studio sidecar handshakes over framed stdio without persisting boot
   const child = spawn(process.execPath, [sidecar, "__host-sidecar"], { stdio: ["pipe", "pipe", "pipe"], env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, TEMP: process.env.TEMP, TMP: process.env.TMP } });
   t.after(() => { if (!child.killed) child.kill(); });
   const next = frameReader(child.stdout);
-  child.stdin.write(frame({ protocolVersion: 1, type: "request", id: "init", method: "initialize", params: { protocolVersion: 1, runtimeVersion: "1.1.0", host: "visualstudio", hostVersion: "17.14.37", extensionVersion: "1.1.0", workspaceRoot: workspace, userRoot, platform: "codex", capabilities: ["credentials", "configuration", "notifications", "external-links"] } }));
+  child.stdin.write(frame({ protocolVersion: 1, type: "request", id: "init", method: "initialize", params: { protocolVersion: 1, runtimeVersion: "1.2.0", host: "visualstudio", hostVersion: "17.14.37", extensionVersion: "1.2.0", workspaceRoot: workspace, userRoot, platform: "codex", capabilities: ["credentials", "configuration", "notifications", "external-links"] } }));
   let initialized;
   while (!initialized) {
     const message = await next();
@@ -88,7 +88,7 @@ test("Visual Studio sidecar rejects a runtime version mismatch", async (t) => {
   const child = spawn(process.execPath, [sidecar, "__host-sidecar"], { stdio: ["pipe", "pipe", "pipe"], env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, TEMP: process.env.TEMP, TMP: process.env.TMP } });
   t.after(() => { if (!child.killed) child.kill(); });
   const next = frameReader(child.stdout);
-  child.stdin.write(frame({ protocolVersion: 1, type: "request", id: "init", method: "initialize", params: { protocolVersion: 1, runtimeVersion: "9.9.9", host: "visualstudio", hostVersion: "17.14", extensionVersion: "1.1.0", userRoot: root, platform: "codex", capabilities: [] } }));
+  child.stdin.write(frame({ protocolVersion: 1, type: "request", id: "init", method: "initialize", params: { protocolVersion: 1, runtimeVersion: "9.9.9", host: "visualstudio", hostVersion: "17.14", extensionVersion: "1.2.0", userRoot: root, platform: "codex", capabilities: [] } }));
   const response = await next();
   assert.equal(response.id, "init");
   assert.equal(response.error.code, "REQUEST_FAILED");
@@ -102,7 +102,7 @@ test("Visual Studio sidecar exits and closes the dashboard when the host pipe is
   const child = spawn(process.execPath, [sidecar, "__host-sidecar"], { stdio: ["pipe", "pipe", "pipe"], env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, TEMP: process.env.TEMP, TMP: process.env.TMP } });
   t.after(() => { if (!child.killed) child.kill(); });
   const next = frameReader(child.stdout);
-  child.stdin.write(frame({ protocolVersion: 1, type: "request", id: "init", method: "initialize", params: { protocolVersion: 1, runtimeVersion: "1.1.0", host: "visualstudio", hostVersion: "17.14", extensionVersion: "1.1.0", workspaceRoot: workspace, userRoot, platform: "codex", capabilities: ["credentials", "configuration"] } }));
+  child.stdin.write(frame({ protocolVersion: 1, type: "request", id: "init", method: "initialize", params: { protocolVersion: 1, runtimeVersion: "1.2.0", host: "visualstudio", hostVersion: "17.14", extensionVersion: "1.2.0", workspaceRoot: workspace, userRoot, platform: "codex", capabilities: ["credentials", "configuration"] } }));
   let initialized;
   while (!initialized) {
     const message = await next();

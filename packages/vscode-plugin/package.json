@@ -2,7 +2,7 @@
   "name": "ai-marketplace",
   "displayName": "AI Marketplace",
   "description": "Browse, install, update, migrate, revert, hotload, and offload AI Marketplace packages from GitHub, Azure DevOps, and GitLab repositories.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "Idov31",
   "license": "GPL-3.0-only",
   "icon": "media/ai-marketplace.png",
@@ -229,7 +229,7 @@
     }
   },
   "devDependencies": {
-    "@ai-marketplace/core": "1.1.0",
+    "@ai-marketplace/core": "1.2.0",
     "@types/node": "^26.6.11",
     "@types/vscode": "1.146.0",
     "@typescript-eslint/eslint-plugin": "^8.74.0",

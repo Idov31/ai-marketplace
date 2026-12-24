@@ -26,7 +26,7 @@ import {
 } from "./dashboardCli.js";
 import { NodeMcpScriptRunner } from "./mcpScriptRunner.js";
 
-const runtimeVersion = "1.1.0";
+const runtimeVersion = "1.2.0";
 
 export function createHostCatalogLogger(
   diagnostic: (line: string) => void,

@@ -14,7 +14,7 @@ using Task = System.Threading.Tasks.Task;
 namespace AIMarketplace.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true, RegisterUsing = RegistrationMethod.CodeBase)]
-[InstalledProductRegistration("AI Marketplace", "Browse and manage AI Marketplace packages", "1.1.0")]
+[InstalledProductRegistration("AI Marketplace", "Browse and manage AI Marketplace packages", "1.2.0")]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(MarketplaceToolWindow))]
 [ProvideOptionPage(typeof(MarketplaceOptions), "AI Marketplace", "General", 0, 0, true)]
@@ -131,7 +131,7 @@ public sealed class MarketplacePackage : AsyncPackage
     private async Task ShowChangelogOnceAsync(MarketplaceOptions options)
     {
         await JoinableTaskFactory.SwitchToMainThreadAsync();
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0";
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.0";
         if (options.LastShownVersion == version) return;
         var path = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty, "CHANGELOG.md");
         if (File.Exists(path)) VsShellUtilities.OpenDocument(this, path);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- Added OpenCode support for skills, agents, and MCP packages.
+
 ## 1.1.0
 
 ### Features
