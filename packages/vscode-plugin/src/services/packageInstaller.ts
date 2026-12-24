@@ -24,6 +24,10 @@ export class PackageInstaller extends CorePackageInstaller {
 
   private readonly vscodeStorage: VscodeMarketplaceStorage;
 
+  public override listInstalled(): Promise<readonly InstalledPackage[]> {
+    return this.withLock(["workspace", "global"], () => super.listInstalled());
+  }
+
   public override install(pkg: MarketplacePackage, platform: Platform, scope: InstallScope): Promise<InstalledPackage> {
     return this.withLock([effectiveScope(pkg, scope)], () => super.install(pkg, platform, scope));
   }

@@ -113,6 +113,25 @@ moduleLoader._load = function loadWithVscodeMock(request: string, parent: unknow
 };
 
 describe("PackageInstaller MCP installs", () => {
+  it("uses the custom OpenCode configuration root and preserves its identity", async () => {
+    const previous = process.env.OPENCODE_CONFIG_DIR;
+    const customRoot = path.win32.join(os.homedir(), "opencode-custom-test");
+    process.env.OPENCODE_CONFIG_DIR = customRoot;
+    try {
+      const { installer, fs } = await createInstaller();
+      const original = mcpPackage();
+      const pkg = { ...original, manifest: { ...original.manifest, platforms: [...original.manifest.platforms, "opencode" as const] } };
+      const installed = await installer.install(pkg, "opencode", "global");
+      const written = fs.files.get(normalize(path.win32.join(customRoot, "opencode.json")));
+      assert.ok(written);
+      assert.ok(installed.openCodeConfigRoot);
+      assert.ok(JSON.parse(Buffer.from(written).toString("utf8")).mcp.servers["my-mcp"]);
+      await installer.uninstall(installed);
+    } finally {
+      if (previous === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+      else process.env.OPENCODE_CONFIG_DIR = previous;
+    }
+  });
   it("creates Codex config and records a global install", async () => {
     const { installer, fs, runner } = await createInstaller();
     const installed = await installer.install(mcpPackage(), "codex", "workspace");

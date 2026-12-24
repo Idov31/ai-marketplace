@@ -50,7 +50,15 @@ export function validateMarketplaceManifest(value: unknown, source: string): Val
   };
   if (!isSemanticVersion(readString(pkg, "version", source))) throw new ValidationError(`Manifest at ${source} has an invalid SemVer 2.0 package.version.`);
   for (const [path, values] of [["targets.platforms", canonicalPlatforms], ["targets.delivery", canonicalDelivery], ["metadata.tags", tags]] as const) assertUniqueStrings(values, path, source);
-  const manifest = { ...validateNormalizedManifest(flat, source), defaultInstall };
+  const normalized = validateNormalizedManifest(flat, source);
+  const overrides = optionalRecord(pkg, "platform_entrypoints", source);
+  const platformEntrypoints: Partial<Record<Platform, string>> = {};
+  for (const [platform, entry] of Object.entries(overrides ?? {})) {
+    if (!isPlatform(platform) || !normalized.platforms.includes(platform)) throw new ValidationError(`Manifest at ${source} has an undeclared platform entrypoint '${platform}'.`);
+    if (typeof entry !== "string" || entry.length === 0 || entry.includes("\\") || entry.startsWith("/") || entry.includes("..") || /^[a-zA-Z]:/.test(entry)) throw new ValidationError(`Manifest at ${source} has an unsafe platform entrypoint.`);
+    platformEntrypoints[platform] = entry;
+  }
+  const manifest = { ...normalized, defaultInstall, ...(overrides ? { platformEntrypoints } : {}) };
   return { manifest, compatibility: { schemaVersion, minimumReaderSchemaVersion }, diagnostics };
 }
 

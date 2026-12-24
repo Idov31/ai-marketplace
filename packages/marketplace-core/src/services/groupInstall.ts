@@ -1,5 +1,5 @@
 import { type InstalledPackage, type MarketplacePackage, type Platform } from "../types/packages";
-import { installedIdentity, installOptionsForPackage, packageIdentity } from "./marketplaceModel";
+import { installedIdentity, installOptionsForPackage, packageIdentity, supportsPlatformScope } from "./marketplaceModel";
 
 export type GroupInstallScope = "workspace" | "global";
 
@@ -44,7 +44,8 @@ export function autoInstallGroupPlans(
     if (!enabled.has(pkg.manifest.group) || !pkg.manifest.delivery.includes("global")) return [];
     const identity = packageIdentity(pkg);
     if (installed.some((item) => installedIdentity(item) === identity || (item.sourceId === undefined && item.id === pkg.manifest.id))) return [];
-    const platform = pkg.manifest.platforms.includes(defaultPlatform) ? defaultPlatform : pkg.manifest.platforms[0];
+    const eligible = pkg.manifest.platforms.filter((candidate) => supportsPlatformScope(pkg, candidate, "global"));
+    const platform = eligible.includes(defaultPlatform) ? defaultPlatform : eligible[0];
     return platform ? [{ pkg, platform }] : [];
   });
 }

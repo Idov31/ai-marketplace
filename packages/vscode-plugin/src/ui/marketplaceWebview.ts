@@ -550,7 +550,7 @@ function renderHtml(webview: vscode.Webview, nonce: string, model: MarketplaceVi
     </section>
     <section id="filterPanel" class="filter-panel" aria-label="Additional marketplace filters" hidden>
       <label class="filter-field">Package type<select id="type" aria-label="Filter by type"><option value="">All package types</option><option value="skill">Skills</option><option value="command">Commands</option><option value="mcp">MCPs</option><option value="agent">Agents</option><option value="hook">Hooks</option><option value="rule">Rules</option></select></label>
-      <label class="filter-field">Platform<select id="platform" aria-label="Filter by platform"><option value="">All platforms</option><option value="codex">Codex</option><option value="cursor">Cursor</option><option value="github-copilot">GitHub Copilot</option><option value="claude">Claude</option><option value="deepseek-harness">DeepSeek Harness</option></select></label>
+      <label class="filter-field">Platform<select id="platform" aria-label="Filter by platform"><option value="">All platforms</option><option value="codex">Codex</option><option value="cursor">Cursor</option><option value="github-copilot">GitHub Copilot</option><option value="claude">Claude</option><option value="deepseek-harness">DeepSeek Harness</option><option value="opencode">OpenCode</option></select></label>
       <label class="filter-field">Group<select id="group" aria-label="Filter by group"><option value="">All groups</option></select></label>
       <fieldset class="repository-filter"><legend>Repositories</legend><div id="repositoryOptions" class="repository-options"></div></fieldset>
       <div class="filter-footer"><button id="clearFilters" class="secondary" type="button">Clear filters</button></div>
@@ -569,7 +569,7 @@ function renderHtml(webview: vscode.Webview, nonce: string, model: MarketplaceVi
         <p>Choose the branch used by the default repository and the preferred platform for package installs.</p>
         <div class="repository-form-grid">
           <label class="filter-field">Default branch<input id="defaultBranch" type="text" required pattern="[A-Za-z0-9._/@-]+" value="${escapeHtmlText(model.defaultBranch)}"></label>
-          <label class="filter-field">Default platform<select id="defaultPlatform"><option value="codex">Codex</option><option value="cursor">Cursor</option><option value="github-copilot">GitHub Copilot</option><option value="claude">Claude</option><option value="deepseek-harness">DeepSeek Harness</option></select></label>
+          <label class="filter-field">Default platform<select id="defaultPlatform"><option value="codex">Codex</option><option value="cursor">Cursor</option><option value="github-copilot">GitHub Copilot</option><option value="claude">Claude</option><option value="deepseek-harness">DeepSeek Harness</option><option value="opencode">OpenCode</option></select></label>
           <label class="filter-field">DeepSeek Harness profile<input id="deepseekHarnessProfile" type="text" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" value="${escapeHtmlText(model.deepseekHarnessProfile)}"></label>
         </div>
         <div class="actions"><button id="saveDefaults" type="button">Save defaults</button></div>
@@ -936,7 +936,7 @@ function renderHtml(webview: vscode.Webview, nonce: string, model: MarketplaceVi
       const availableRows = rows.filter((row) => row.kind === "available" || row.kind === "installed" && model.packages.some((pkg) => pkg.sourceId === row.sourceId && pkg.qualifiedName === row.qualifiedName));
       const packagesForRows = availableRows.map((row) => model.packages.find((pkg) => pkg.sourceId === row.sourceId && pkg.qualifiedName === row.qualifiedName) || row).filter((pkg) => pkg.platforms);
       const installEligible = (scope, different) => packagesForRows.some((pkg) => pkg.platforms.some((target) =>
-        pkg.delivery?.includes(scope) && (!different || target !== (pkg.platform || model.defaultPlatform)) && !model.installed.some((item) => item.sourceId === pkg.sourceId && item.qualifiedName === pkg.qualifiedName && item.platform === target && item.scope === scope)));
+        pkg.delivery?.includes(scope) && (target !== "opencode" || (pkg.type === "skill" || pkg.type === "agent" || (pkg.type === "mcp" && scope === "global"))) && (!different || target !== (pkg.platform || model.defaultPlatform)) && !model.installed.some((item) => item.sourceId === pkg.sourceId && item.qualifiedName === pkg.qualifiedName && item.platform === target && item.scope === scope)));
       const eligible = {
         install: installEligible("workspace", false),
         installGlobal: installEligible("global", false),
@@ -1023,7 +1023,7 @@ function renderHtml(webview: vscode.Webview, nonce: string, model: MarketplaceVi
     }
 
     function platformLabel(platform) {
-      return platform === "codex" ? "Codex" : platform === "github-copilot" ? "GitHub Copilot" : platform === "claude" ? "Claude" : platform === "deepseek-harness" ? "DeepSeek Harness" : platform;
+      return platform === "codex" ? "Codex" : platform === "github-copilot" ? "GitHub Copilot" : platform === "claude" ? "Claude" : platform === "deepseek-harness" ? "DeepSeek Harness" : platform === "opencode" ? "OpenCode" : platform;
     }
 
     function actionButton(option, pkg, className, disabled, extra) {
@@ -1073,7 +1073,7 @@ function isAction(value: unknown): value is MarketplaceAction {
 }
 
 function isPlatform(value: unknown): value is Platform {
-  return value === "codex" || value === "cursor" || value === "github-copilot" || value === "claude" || value === "deepseek-harness";
+  return value === "codex" || value === "cursor" || value === "github-copilot" || value === "claude" || value === "deepseek-harness" || value === "opencode";
 }
 
 function isInstallScope(value: unknown): value is InstallScope {

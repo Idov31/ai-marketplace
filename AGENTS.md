@@ -31,6 +31,8 @@ Supported install platforms:
 - `cursor`
 - `github-copilot`
 - `claude`
+- `opencode`
+- `deepseek-harness`
 
 Supported delivery targets:
 - `workspace`
@@ -52,6 +54,7 @@ Important behavior:
 - Packages with `installation.default: true` are installed automatically to the global/user directory when a catalog refresh detects they are not installed anywhere.
 - Claude commands, agents, and rules install as flat Markdown files; Claude hooks manage exact contributions in `.claude/settings.json`.
 - Codex agent packages must use `<package-id>.toml` as their entrypoint. The package directory remains at `.codex/agents/<package-id>` for companion resources, while a Marketplace-owned copy of the entrypoint is materialized at `.codex/agents/<package-id>.toml` for Codex discovery. Ownership and content hashes must be verified before update, offload, or uninstall removes or replaces that discovery file.
+- OpenCode V2 supports workspace/global skills and agents and global MCP packages. Agent resources live under `.ai_marketplace/opencode/agents/<package-id>`; a hashed, Marketplace-owned Markdown discovery file is written under `.opencode/agents` or the global OpenCode config directory. Resolve the latter from `OPENCODE_CONFIG_DIR`, `XDG_CONFIG_HOME/opencode`, or `~/.config/opencode`. Do not modify JSONC. Persist and verify configuration-root identity, and recover unfinished agent journals before further mutations.
 - Hook packages support Codex, GitHub Copilot, and Claude.
 - Rule packages can target Codex, Cursor, GitHub Copilot, Claude, or any combination of those platforms.
 - Updates replace managed package files from source metadata; they do not merge local edits.

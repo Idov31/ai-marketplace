@@ -22,7 +22,7 @@ if (command === "lint") {
   run("dotnet", ["run", "--project", resolve(root, "packages/visualstudio-plugin/test/AIMarketplace.VisualStudio.Tests/AIMarketplace.VisualStudio.Tests.csproj"), "--configuration", "Release", "/p:CreateVsixContainer=false"]);
   run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", resolve(root, "packages/visualstudio-plugin/test/vsix-validation.tests.ps1")]);
 } else if (command === "build") {
-  run("dotnet", ["build", solution, "--nologo", "--configuration", "Release"]);
+  run("dotnet", ["build", solution, "--nologo", "--configuration", "Release", "/m:1", "/nr:false"]);
 } else if (command === "prepare") {
   await prepareRuntime(await visualStudioVersion());
   process.stdout.write("Prepared the pinned Visual Studio runtime payload.\n");

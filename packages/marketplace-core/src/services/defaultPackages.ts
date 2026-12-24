@@ -1,5 +1,5 @@
 import { platforms, type InstalledPackage, type MarketplaceConfig, type MarketplacePackage, type Platform } from "../types/packages";
-import { installedIdentity, packageIdentity } from "./marketplaceModel";
+import { installedIdentity, packageIdentity, supportsPlatformScope } from "./marketplaceModel";
 
 export interface DefaultPackageInstallPlan {
   readonly pkg: MarketplacePackage;
@@ -18,6 +18,7 @@ export function defaultPackageInstallPlans(
       source.id === pkg.source.id && source.allowDefaultPackages
     ))
     .filter((pkg) => pkg.manifest.delivery.includes("global"))
+    .filter((pkg) => pkg.manifest.platforms.some((platform) => supportsPlatformScope(pkg, platform, "global")))
     .filter((pkg) => !installed.some((item) =>
       installedIdentity(item) === packageIdentity(pkg) || (item.sourceId === undefined && item.id === pkg.manifest.id)
     ))
@@ -33,7 +34,7 @@ function isDefaultPackage(pkg: MarketplacePackage): boolean {
 }
 
 function preferredPlatform(pkg: MarketplacePackage, defaultPlatform: Platform): Platform {
-  return orderedPlatforms(pkg.manifest.platforms, defaultPlatform)[0];
+  return orderedPlatforms(pkg.manifest.platforms.filter((platform) => supportsPlatformScope(pkg, platform, "global")), defaultPlatform)[0];
 }
 
 function orderedPlatforms(availablePlatforms: readonly Platform[], defaultPlatform: Platform): readonly Platform[] {

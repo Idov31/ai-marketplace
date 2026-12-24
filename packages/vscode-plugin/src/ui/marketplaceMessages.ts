@@ -39,5 +39,5 @@ export function parseEditableRepository(value: unknown): EditableRepositorySetti
 }
 
 function isPlatform(value: unknown): value is Platform {
-  return value === "codex" || value === "cursor" || value === "github-copilot" || value === "claude" || value === "deepseek-harness";
+  return value === "codex" || value === "cursor" || value === "github-copilot" || value === "claude" || value === "deepseek-harness" || value === "opencode";
 }

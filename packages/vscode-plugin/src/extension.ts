@@ -19,7 +19,7 @@ import { autoInstallGroupPlans, collectPackageGroups, planGroupInstall, type Gro
 import { discoverInstalledPackages, type AutoDiscoveryDirectoryEntry, type AutoDiscoveryFileSystem } from "./services/autoDiscovery";
 import { type InstallScope, type InstalledPackage, type MarketplaceAction, type MarketplacePackage, platforms, type Platform } from "./types/packages";
 import { MarketplaceWebview, type BulkPackageAction, type PackageActionOptions } from "./ui/marketplaceWebview";
-import { cloudInstallPath, installRelativePath, offloadRelativePath, planPackageMigrations, repositoryIdentity, repositoryProviders, type RepositoryConfig, type RepositoryCredentialKind, type RepositoryProvider } from "@ai-marketplace/core";
+import { cloudInstallPath, installRelativePath, offloadRelativePath, planPackageMigrations, repositoryIdentity, repositoryProviders, resolveOpenCodeConfigRoot, type RepositoryConfig, type RepositoryCredentialKind, type RepositoryProvider } from "@ai-marketplace/core";
 import { createVscodeCredentialProvider, storeRepositoryCredential } from "./services/repositoryCredentials";
 
 const lastSeenVersionKey = "aiMarketplace.lastSeenVersion";
@@ -932,6 +932,8 @@ function platformLabel(platform: Platform): string {
       return "Claude";
     case "deepseek-harness":
       return "DeepSeek Harness";
+    case "opencode":
+      return "OpenCode";
   }
 }
 
@@ -1248,7 +1250,8 @@ async function applyAutoDiscovery(config: ReturnType<typeof readMarketplaceConfi
       catalog: catalogCache,
       existing: [...existing],
       scope,
-      fileSystem: vscodeAutoDiscoveryFileSystem(root),
+      fileSystem: vscodeAutoDiscoveryFileSystem(root, scope),
+      ...(scope === "global" ? { openCodeConfigRoot: resolveOpenCodeConfigRoot(os.homedir(), process.env).identity } : {}),
       now: () => new Date().toISOString(),
       log
     });
@@ -1264,10 +1267,13 @@ async function applyAutoDiscovery(config: ReturnType<typeof readMarketplaceConfi
   return discoveredCount;
 }
 
-function vscodeAutoDiscoveryFileSystem(root: vscode.Uri): AutoDiscoveryFileSystem {
+function vscodeAutoDiscoveryFileSystem(root: vscode.Uri, scope: InstallScope): AutoDiscoveryFileSystem {
+  const target = (relativePath: string): vscode.Uri => scope === "global" && relativePath.startsWith(".config/opencode/")
+    ? vscode.Uri.joinPath(vscode.Uri.file(resolveOpenCodeConfigRoot(os.homedir(), process.env).directory), ...relativePath.slice(".config/opencode/".length).split("/"))
+    : vscode.Uri.joinPath(root, ...relativePath.split("/"));
   return {
     async readDirectory(relativePath: string): Promise<readonly AutoDiscoveryDirectoryEntry[] | undefined> {
-      const uri = vscode.Uri.joinPath(root, ...relativePath.split("/"));
+      const uri = target(relativePath);
       try {
         const entries = await vscode.workspace.fs.readDirectory(uri);
         return entries.map(([name, type]) => ({
@@ -1283,7 +1289,7 @@ function vscodeAutoDiscoveryFileSystem(root: vscode.Uri): AutoDiscoveryFileSyste
       }
     },
     async readText(relativePath: string): Promise<string> {
-      const uri = vscode.Uri.joinPath(root, ...relativePath.split("/"));
+      const uri = target(relativePath);
       const bytes = await vscode.workspace.fs.readFile(uri);
       return Buffer.from(bytes).toString("utf8");
     }
@@ -1293,6 +1299,17 @@ function vscodeAutoDiscoveryFileSystem(root: vscode.Uri): AutoDiscoveryFileSyste
 async function readAllInstalledPackages(): Promise<readonly InstalledPackage[]> {
   const packages: InstalledPackage[] = [];
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+  const config = tryReadMarketplaceConfig();
+  if (config) {
+    try {
+      const root = workspaceFolder?.uri ?? vscode.Uri.file(os.homedir());
+      const installer = new PackageInstaller(root, config, async () => []);
+      const installed = await installer.listInstalled();
+      return workspaceFolder ? installed : installed.filter((item) => item.scope === "global");
+    } catch (error) {
+      log(`Failed to recover AI Marketplace installed state: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   if (workspaceFolder) {
     try {
       packages.push(...(await new InstalledStateStore(workspaceFolder.uri).read()).packages);

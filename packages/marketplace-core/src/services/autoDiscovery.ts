@@ -27,6 +27,7 @@ export interface AutoDiscoveryFileSystem {
 }
 
 export interface AutoDiscoveryOptions {
+  readonly openCodeConfigRoot?: string;
   readonly config: MarketplaceConfig;
   readonly catalog: readonly MarketplacePackage[];
   readonly existing: readonly InstalledPackage[];
@@ -50,7 +51,8 @@ export async function discoverInstalledPackages(options: AutoDiscoveryOptions): 
       if (packageType === "mcp") {
         continue;
       }
-      await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, installRootRelativePath(platform, packageType, options.config.platformPathOverrides), true);
+      const root = platform === "opencode" && packageType === "skill" && options.scope === "global" ? ".config/opencode/skills" : installRootRelativePath(platform, packageType, options.config.platformPathOverrides);
+      await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, root, true);
       await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, offloadRootRelativePath(platform, packageType), false);
     }
   }
@@ -150,6 +152,7 @@ async function discoverPackage(
       sourceId: catalogPackage.source.id,
       qualifiedName: manifest.qualifiedName,
       group: manifest.group,
+      ...(platform === "opencode" && options.scope === "global" && options.openCodeConfigRoot ? { openCodeConfigRoot: options.openCodeConfigRoot } : {}),
       installedPath: packageRoot,
       installedAt: options.now(),
       hotloaded

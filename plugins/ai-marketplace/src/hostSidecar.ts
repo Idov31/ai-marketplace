@@ -203,6 +203,7 @@ function mcpConfigPath(platform: HostInitializeRequest["platform"]): string {
     case "cursor": return ".cursor/mcp.json";
     case "github-copilot": return ".copilot/mcp-config.json";
     case "claude": return ".claude.json";
+    case "opencode": return ".config/opencode/opencode.json";
   }
 }
 

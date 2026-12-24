@@ -1,7 +1,7 @@
 export const packageTypes = ["skill", "command", "mcp", "agent", "hook", "rule"] as const;
 export type PackageType = (typeof packageTypes)[number];
 
-export const platforms = ["codex", "cursor", "github-copilot", "claude", "deepseek-harness"] as const;
+export const platforms = ["codex", "cursor", "github-copilot", "claude", "deepseek-harness", "opencode"] as const;
 export type Platform = (typeof platforms)[number];
 
 export const installScopes = ["workspace", "global", "cloud"] as const;
@@ -21,6 +21,7 @@ export interface PackageManifest {
   readonly platforms: readonly Platform[];
   readonly delivery: readonly InstallScope[];
   readonly entrypoint: string;
+  readonly platformEntrypoints?: Readonly<Partial<Record<Platform, string>>>;
   readonly tags: readonly string[];
   /** Explicit canonical default-install behavior; legacy callers may omit it. */
   readonly defaultInstall?: boolean;
@@ -127,6 +128,8 @@ export interface PackageFile {
 }
 
 export interface InstalledPackage {
+  /** Fingerprint of the global OpenCode configuration directory at installation time. */
+  readonly openCodeConfigRoot?: string;
   readonly id: string;
   readonly type: PackageType;
   readonly platform: Platform;
@@ -184,6 +187,12 @@ export interface PackageMigrationHistoryEntry {
 }
 
 export type ManagedConfigContribution =
+  | {
+    readonly kind: "opencode-agent";
+    readonly configPath: string;
+    readonly entrypoint: string;
+    readonly contentSha256: string;
+  }
   | {
     readonly kind: "mcp";
     readonly serverName: string;

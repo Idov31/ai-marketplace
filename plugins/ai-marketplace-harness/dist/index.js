@@ -7262,7 +7262,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse(src, reviver, options) {
+    function parse2(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7303,7 +7303,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse;
+    exports.parse = parse2;
     exports.parseAllDocuments = parseAllDocuments;
     exports.parseDocument = parseDocument4;
     exports.stringify = stringify2;
@@ -7369,7 +7369,7 @@ var require_packages = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.repositoryProviders = exports.installScopes = exports.platforms = exports.packageTypes = void 0;
     exports.packageTypes = ["skill", "command", "mcp", "agent", "hook", "rule"];
-    exports.platforms = ["codex", "cursor", "github-copilot", "claude", "deepseek-harness"];
+    exports.platforms = ["codex", "cursor", "github-copilot", "claude", "deepseek-harness", "opencode"];
     exports.installScopes = ["workspace", "global", "cloud"];
     exports.repositoryProviders = ["github", "azure-devops", "gitlab"];
   }
@@ -7428,6 +7428,7 @@ var require_pathPlanning = __commonJS({
     })();
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PathSafetyError = void 0;
+    exports.resolveOpenCodeConfigRoot = resolveOpenCodeConfigRoot2;
     exports.installRelativePath = installRelativePath3;
     exports.installRootRelativePath = installRootRelativePath2;
     exports.codexAgentConfigRelativePath = codexAgentConfigRelativePath2;
@@ -7441,6 +7442,7 @@ var require_pathPlanning = __commonJS({
     exports.toPosixRelativePath = toPosixRelativePath2;
     exports.repoJoin = repoJoin2;
     var path2 = __importStar(__require("path"));
+    var node_crypto_1 = __require("node:crypto");
     var PathSafetyError2 = class extends Error {
       constructor(message5) {
         super(message5);
@@ -7448,6 +7450,16 @@ var require_pathPlanning = __commonJS({
       }
     };
     exports.PathSafetyError = PathSafetyError2;
+    function resolveOpenCodeConfigRoot2(globalRoot, environment) {
+      const defaultRoot = path2.resolve(globalRoot, ".config", "opencode");
+      const xdgRoot = environment.XDG_CONFIG_HOME?.trim();
+      const configured = environment.OPENCODE_CONFIG_DIR?.trim() || (xdgRoot ? path2.join(xdgRoot, "opencode") : void 0);
+      if (configured && !path2.isAbsolute(configured))
+        throw new PathSafetyError2("OpenCode configuration directory override must be an absolute path.");
+      const directory = configured ? path2.resolve(configured) : defaultRoot;
+      const normalize = (value) => process.platform === "win32" ? value.toLowerCase() : value;
+      return { directory, identity: (0, node_crypto_1.createHash)("sha256").update(normalize(directory)).digest("hex"), isDefault: normalize(directory) === normalize(defaultRoot) };
+    }
     var defaultInstallRoots2 = {
       codex: {
         skill: ".codex/skills",
@@ -7481,6 +7493,14 @@ var require_pathPlanning = __commonJS({
         hook: ".claude/hooks",
         rule: ".claude/rules"
       },
+      opencode: {
+        skill: ".opencode/skills",
+        agent: ".ai_marketplace/opencode/agents",
+        command: ".opencode/commands",
+        mcp: ".opencode/mcps",
+        hook: ".opencode/hooks",
+        rule: ".opencode/rules"
+      },
       "deepseek-harness": {
         skill: ".dsh/skills",
         command: ".ai_marketplace/deepseek-harness/bundles",
@@ -7490,7 +7510,9 @@ var require_pathPlanning = __commonJS({
         rule: ".dsh/rules"
       }
     };
-    function installRelativePath3(platform, packageType, packageId, overrides) {
+    function installRelativePath3(platform, packageType, packageId, overrides, scope = "workspace") {
+      if (platform === "opencode" && packageType === "skill" && scope === "global")
+        return safeJoinRelative2(".config/opencode/skills", packageId);
       const base = safeJoinRelative2(installRootRelativePath2(platform, packageType, overrides), packageId);
       return platform === "claude" && isClaudeFlatFileType2(packageType) ? `${base}.md` : base;
     }
@@ -7620,6 +7642,13 @@ var require_manifestSchema = __commonJS({
       "package.description",
       "package.group",
       "package.entrypoint",
+      "package.platform_entrypoints",
+      "package.platform_entrypoints.codex",
+      "package.platform_entrypoints.cursor",
+      "package.platform_entrypoints.github-copilot",
+      "package.platform_entrypoints.claude",
+      "package.platform_entrypoints.deepseek-harness",
+      "package.platform_entrypoints.opencode",
       "targets",
       "targets.platforms",
       "targets.delivery",
@@ -7697,10 +7726,11 @@ var require_manifestSchema = __commonJS({
             version: string("package.version", { pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$" }),
             description: string("package.description"),
             group: string("package.group"),
-            entrypoint: string("package.entrypoint")
+            entrypoint: string("package.entrypoint"),
+            platform_entrypoints: property("package.platform_entrypoints", { type: "object", additionalProperties: false, properties: Object.fromEntries(["codex", "cursor", "github-copilot", "claude", "deepseek-harness", "opencode"].map((platform) => [platform, string(`package.platform_entrypoints.${platform}`)])) })
           } }),
           targets: property("targets", { type: "object", required: ["platforms", "delivery"], additionalProperties: true, properties: {
-            platforms: property("targets.platforms", { type: "array", minItems: 1, uniqueItems: true, items: { enum: ["codex", "cursor", "github-copilot", "claude", "deepseek-harness"] } }),
+            platforms: property("targets.platforms", { type: "array", minItems: 1, uniqueItems: true, items: { enum: ["codex", "cursor", "github-copilot", "claude", "deepseek-harness", "opencode"] } }),
             delivery: property("targets.delivery", { type: "array", minItems: 1, uniqueItems: true, items: { enum: ["workspace", "global", "cloud"] } })
           } }),
           installation: property("installation", { type: "object", additionalProperties: true, properties: { default: property("installation.default", { type: "boolean", default: false }) } }),
@@ -7877,7 +7907,17 @@ var require_validation = __commonJS({
         throw new ValidationError2(`Manifest at ${source} has an invalid SemVer 2.0 package.version.`);
       for (const [path2, values] of [["targets.platforms", canonicalPlatforms], ["targets.delivery", canonicalDelivery], ["metadata.tags", tags]])
         assertUniqueStrings2(values, path2, source);
-      const manifest = { ...validateNormalizedManifest2(flat, source), defaultInstall };
+      const normalized = validateNormalizedManifest2(flat, source);
+      const overrides = optionalRecord2(pkg, "platform_entrypoints", source);
+      const platformEntrypoints = {};
+      for (const [platform, entry] of Object.entries(overrides ?? {})) {
+        if (!isPlatform2(platform) || !normalized.platforms.includes(platform))
+          throw new ValidationError2(`Manifest at ${source} has an undeclared platform entrypoint '${platform}'.`);
+        if (typeof entry !== "string" || entry.length === 0 || entry.includes("\\") || entry.startsWith("/") || entry.includes("..") || /^[a-zA-Z]:/.test(entry))
+          throw new ValidationError2(`Manifest at ${source} has an unsafe platform entrypoint.`);
+        platformEntrypoints[platform] = entry;
+      }
+      const manifest = { ...normalized, defaultInstall, ...overrides ? { platformEntrypoints } : {} };
       return { manifest, compatibility: { schemaVersion, minimumReaderSchemaVersion }, diagnostics };
     }
     function validateNormalizedManifest2(value, source) {
@@ -8572,7 +8612,7 @@ var require_repositoryHttp = __commonJS({
       return text.replace(/\s+/g, " ").trim().slice(0, 600);
     }
     async function delay2(milliseconds) {
-      await new Promise((resolve6) => setTimeout(resolve6, milliseconds));
+      await new Promise((resolve7) => setTimeout(resolve7, milliseconds));
     }
   }
 });
@@ -9408,10 +9448,15 @@ var require_installPlanning = __commonJS({
     exports.uninstallTargetPaths = uninstallTargetPaths3;
     var pathPlanning_1 = require_pathPlanning();
     function uninstallTargetPaths3(installed, config) {
+      if (installed.platform === "opencode")
+        return uniquePaths2([
+          installed.installedPath,
+          ...installed.managedConfig?.kind === "opencode-agent" ? [installed.managedConfig.configPath] : []
+        ]);
       return uniquePaths2([
         installed.installedPath,
-        (0, pathPlanning_1.installRelativePath)(installed.platform, installed.type, installed.id, config.platformPathOverrides),
-        ...installed.managedConfig?.kind === "codex-agent" ? [installed.managedConfig.configPath] : [],
+        (0, pathPlanning_1.installRelativePath)(installed.platform, installed.type, installed.id, config.platformPathOverrides, installed.scope),
+        ...installed.managedConfig?.kind === "codex-agent" || installed.managedConfig?.kind === "opencode-agent" ? [installed.managedConfig.configPath] : [],
         (0, pathPlanning_1.offloadRelativePath)(installed.platform, installed.type, installed.id)
       ]);
     }
@@ -9537,7 +9582,7 @@ var require_installedState = __commonJS({
       if (record.scope === void 0) {
         record.scope = "workspace";
       }
-      return typeof record.id === "string" && typeof record.type === "string" && typeof record.platform === "string" && packages_1.platforms.includes(record.platform) && typeof record.scope === "string" && typeof record.version === "string" && typeof record.sourceRepo === "string" && typeof record.sourceBranch === "string" && typeof record.sourcePath === "string" && typeof record.installedPath === "string" && typeof record.installedAt === "string" && (record.sourceId === void 0 || typeof record.sourceId === "string") && (record.qualifiedName === void 0 || typeof record.qualifiedName === "string") && (record.group === void 0 || typeof record.group === "string") && (record.managedConfig === void 0 || isManagedConfigContribution2(record.managedConfig)) && (record.managedPayloadPath === void 0 || typeof record.managedPayloadPath === "string") && (record.harnessBundle === void 0 || isHarnessBundle2(record.harnessBundle)) && (record.harnessProfile === void 0 || typeof record.harnessProfile === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(record.harnessProfile)) && (record.hotloaded === void 0 || typeof record.hotloaded === "boolean") && (record.hotloadRequestedAt === void 0 || typeof record.hotloadRequestedAt === "string") && (record.offloadRequestedAt === void 0 || typeof record.offloadRequestedAt === "string") && (record.autoUpdate === void 0 || typeof record.autoUpdate === "boolean") && (record.autoUpdateChangedAt === void 0 || typeof record.autoUpdateChangedAt === "string") && (record.sourceRevision === void 0 || typeof record.sourceRevision === "string") && (record.revertedAt === void 0 || typeof record.revertedAt === "string") && (record.revertedFromVersion === void 0 || typeof record.revertedFromVersion === "string") && (record.migrationHistory === void 0 || Array.isArray(record.migrationHistory) && record.migrationHistory.every(isMigrationHistoryEntry2));
+      return typeof record.id === "string" && typeof record.type === "string" && typeof record.platform === "string" && packages_1.platforms.includes(record.platform) && typeof record.scope === "string" && typeof record.version === "string" && typeof record.sourceRepo === "string" && typeof record.sourceBranch === "string" && typeof record.sourcePath === "string" && typeof record.installedPath === "string" && typeof record.installedAt === "string" && (record.sourceId === void 0 || typeof record.sourceId === "string") && (record.qualifiedName === void 0 || typeof record.qualifiedName === "string") && (record.group === void 0 || typeof record.group === "string") && (record.managedConfig === void 0 || isManagedConfigContribution2(record.managedConfig)) && (record.openCodeConfigRoot === void 0 || typeof record.openCodeConfigRoot === "string" && /^[0-9a-f]{64}$/.test(record.openCodeConfigRoot)) && (record.managedPayloadPath === void 0 || typeof record.managedPayloadPath === "string") && (record.harnessBundle === void 0 || isHarnessBundle2(record.harnessBundle)) && (record.harnessProfile === void 0 || typeof record.harnessProfile === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(record.harnessProfile)) && (record.hotloaded === void 0 || typeof record.hotloaded === "boolean") && (record.hotloadRequestedAt === void 0 || typeof record.hotloadRequestedAt === "string") && (record.offloadRequestedAt === void 0 || typeof record.offloadRequestedAt === "string") && (record.autoUpdate === void 0 || typeof record.autoUpdate === "boolean") && (record.autoUpdateChangedAt === void 0 || typeof record.autoUpdateChangedAt === "string") && (record.sourceRevision === void 0 || typeof record.sourceRevision === "string") && (record.revertedAt === void 0 || typeof record.revertedAt === "string") && (record.revertedFromVersion === void 0 || typeof record.revertedFromVersion === "string") && (record.migrationHistory === void 0 || Array.isArray(record.migrationHistory) && record.migrationHistory.every(isMigrationHistoryEntry2));
     }
     function isHarnessBundle2(value) {
       return isPlainRecord2(value) && typeof value.profile === "string" && typeof value.name === "string" && typeof value.contentSha256 === "string" && /^[0-9a-f]{64}$/.test(value.contentSha256) && (value.presetRoot === void 0 || typeof value.presetRoot === "string" && value.presetRoot.length > 0) && Array.isArray(value.files) && value.files.every((file) => isPlainRecord2(file) && typeof file.path === "string" && typeof file.sha256 === "string" && /^[0-9a-f]{64}$/.test(file.sha256));
@@ -9561,6 +9606,9 @@ var require_installedState = __commonJS({
       }
       if (value.kind === "hook") {
         return isPlainRecord2(value.hooks) && Object.values(value.hooks).every(Array.isArray);
+      }
+      if (value.kind === "opencode-agent") {
+        return typeof value.configPath === "string" && typeof value.entrypoint === "string" && typeof value.contentSha256 === "string" && /^[0-9a-f]{64}$/.test(value.contentSha256);
       }
       if (value.kind === "codex-agent") {
         return typeof value.configPath === "string" && typeof value.contentSha256 === "string" && /^[0-9a-f]{64}$/.test(value.contentSha256);
@@ -9705,6 +9753,7 @@ var require_mcpConfig = __commonJS({
     exports.validateMcpEntrypoint = validateMcpEntrypoint2;
     exports.upsertJsonMcpServer = upsertJsonMcpServer2;
     exports.removeJsonMcpServer = removeJsonMcpServer2;
+    exports.editOpenCodeMcpServer = editOpenCodeMcpServer2;
     exports.readClaudeHookConfig = readClaudeHookConfig2;
     exports.upsertClaudeHookConfig = upsertClaudeHookConfig2;
     exports.removeClaudeHookConfig = removeClaudeHookConfig2;
@@ -9721,16 +9770,19 @@ var require_mcpConfig = __commonJS({
           return ".copilot/mcp-config.json";
         case "claude":
           return ".claude.json";
+        case "opencode":
+          return ".config/opencode/opencode.json";
         case "deepseek-harness":
           throw new Error("DeepSeek Harness MCP servers are installed through profile bundles.");
       }
     }
     function readMcpHostConfig2(pkg, platform, files) {
-      const entrypoint = files.find((file) => file.relativePath === pkg.manifest.entrypoint);
+      const entrypointPath = pkg.manifest.platformEntrypoints?.[platform] ?? pkg.manifest.entrypoint;
+      const entrypoint = files.find((file) => file.relativePath === entrypointPath);
       if (!entrypoint) {
         throw new validation_1.ValidationError(`MCP package '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
       }
-      return validateMcpEntrypoint2(Buffer.from(entrypoint.content).toString("utf8"), pkg.manifest.id, platform, pkg.manifest.entrypoint);
+      return validateMcpEntrypoint2(Buffer.from(entrypoint.content).toString("utf8"), pkg.manifest.id, platform, entrypointPath);
     }
     function validateMcpEntrypoint2(content, packageId, platform, source) {
       let parsed;
@@ -9743,7 +9795,7 @@ var require_mcpConfig = __commonJS({
         throw new validation_1.ValidationError(`MCP entrypoint at ${source} must be a JSON object.`);
       }
       const platformConfig = isRecord9(parsed[platform]) ? parsed[platform] : parsed;
-      const servers = platform === "codex" ? platformConfig["mcp_servers"] ?? platformConfig["mcpServers"] : platformConfig["mcpServers"];
+      const servers = platform === "opencode" && isRecord9(platformConfig["mcp"]) ? platformConfig["mcp"]["servers"] : platform === "codex" ? platformConfig["mcp_servers"] ?? platformConfig["mcpServers"] : platformConfig["mcpServers"];
       if (!isRecord9(servers)) {
         if (looksLikeServerConfig2(platformConfig)) {
           return { serverName: packageId, serverConfig: normalizeServerConfig2(platform, platformConfig) };
@@ -9787,6 +9839,26 @@ var require_mcpConfig = __commonJS({
       const remainingServers = { ...config["mcpServers"] };
       delete remainingServers[serverName];
       return `${JSON.stringify({ ...config, mcpServers: remainingServers }, null, 2)}
+`;
+    }
+    function editOpenCodeMcpServer2(existingContent, serverName, serverConfig, expectedExisting) {
+      const config = parseExistingJsonObject2(existingContent, "OpenCode MCP configuration");
+      if (config["mcp"] !== void 0 && !isRecord9(config["mcp"]))
+        throw new validation_1.ValidationError("OpenCode mcp must be an object.");
+      const mcp = isRecord9(config["mcp"]) ? config["mcp"] : {};
+      if (mcp["servers"] !== void 0 && !isRecord9(mcp["servers"]))
+        throw new validation_1.ValidationError("OpenCode mcp.servers must be an object.");
+      const servers = isRecord9(mcp["servers"]) ? { ...mcp["servers"] } : {};
+      const existing = servers[serverName];
+      if (existing !== void 0 && (!expectedExisting || !sameJsonValue2(existing, expectedExisting)))
+        throw new validation_1.ValidationError(`OpenCode MCP server '${serverName}' already exists or was changed outside AI Marketplace.`);
+      if (serverConfig === void 0) {
+        if (existing === void 0)
+          return existingContent;
+        delete servers[serverName];
+      } else
+        servers[serverName] = serverConfig;
+      return `${JSON.stringify({ ...config, mcp: { ...mcp, servers } }, null, 2)}
 `;
     }
     function readClaudeHookConfig2(content, source) {
@@ -9986,6 +10058,13 @@ var require_mcpConfig = __commonJS({
       return header.length >= 2 && header[0] === "mcp_servers" && header[1] === serverName;
     }
     function normalizeServerConfig2(platform, config) {
+      if (platform === "opencode") {
+        if (config["type"] === "local" && Array.isArray(config["command"]) && config["command"].every((item) => typeof item === "string"))
+          return config;
+        if (typeof config["command"] !== "string" || config["args"] !== void 0 && (!Array.isArray(config["args"]) || !config["args"].every((item) => typeof item === "string")))
+          throw new validation_1.ValidationError("OpenCode MCP requires a local command and string arguments.");
+        return { type: "local", command: [config["command"], ...config["args"] ?? []], ...config["env"] === void 0 ? {} : { environment: config["env"] } };
+      }
       if (platform !== "codex") {
         return config;
       }
@@ -9996,7 +10075,7 @@ var require_mcpConfig = __commonJS({
       return normalized;
     }
     function looksLikeServerConfig2(value) {
-      return typeof value["command"] === "string" || typeof value["url"] === "string";
+      return typeof value["command"] === "string" || Array.isArray(value["command"]) || typeof value["url"] === "string";
     }
     function isRecord9(value) {
       return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -10158,6 +10237,9 @@ var require_packageInstaller = __commonJS({
     var repositoryUrl_1 = require_repositoryUrl();
     var manifestSchema_1 = require_manifestSchema();
     var harnessBundle_1 = require_harnessBundle();
+    var activeOpenCodeTransactions2 = /* @__PURE__ */ new Set();
+    var openCodeJournalPath2 = ".ai_marketplace/opencode-agent-journal.json";
+    var maxOpenCodeJournalBytes2 = 128 * 1024 * 1024;
     var PackageInstaller2 = class {
       storage;
       config;
@@ -10172,6 +10254,8 @@ var require_packageInstaller = __commonJS({
         this.harnessProfileManager = harnessProfileManager;
       }
       async listInstalled() {
+        await this.recoverOpenCodeAgent("workspace");
+        await this.recoverOpenCodeAgent("global");
         await this.recoverMigration("workspace");
         await this.recoverMigration("global");
         const workspace = await this.stateStore("workspace").read();
@@ -10179,6 +10263,14 @@ var require_packageInstaller = __commonJS({
         return [...workspace.packages, ...global.packages];
       }
       async install(pkg, platform, scope) {
+        await this.recoverOpenCodeAgent(pkg.manifest.type === "mcp" ? "global" : scope);
+        if (platform === "opencode" && pkg.manifest.type === "agent" && scope !== "cloud")
+          return this.withOpenCodeAgentRollback(scope, pkg.manifest.id, () => this.installInternal(pkg, platform, scope));
+        return this.installInternal(pkg, platform, scope);
+      }
+      async installInternal(pkg, platform, scope) {
+        if (platform === "opencode" && (scope === "cloud" || !["skill", "agent", "mcp"].includes(pkg.manifest.type) || pkg.manifest.type === "mcp" && scope !== "global"))
+          throw new Error("OpenCode supports workspace/global skills and agents, and global MCP packages.");
         if (platform === "deepseek-harness") {
           this.assertHarnessDelivery(pkg, scope);
           if (pkg.manifest.type !== "skill" && pkg.manifest.type !== "rule")
@@ -10197,14 +10289,21 @@ var require_packageInstaller = __commonJS({
         if (pkg.manifest.type === "hook" && platform === "claude") {
           return this.installClaudeHook(pkg, scope);
         }
-        const installPath = scope === "cloud" ? (0, pathPlanning_1.cloudInstallPath)(platform, pkg.manifest.type, pkg.manifest.id) : (0, pathPlanning_1.installRelativePath)(platform, pkg.manifest.type, pkg.manifest.id, this.config.platformPathOverrides);
+        const installPath = scope === "cloud" ? (0, pathPlanning_1.cloudInstallPath)(platform, pkg.manifest.type, pkg.manifest.id) : (0, pathPlanning_1.installRelativePath)(platform, pkg.manifest.type, pkg.manifest.id, this.config.platformPathOverrides, scope);
         let managedConfig;
         if (scope !== "cloud") {
           await this.assertNoInstallCollision(pkg, platform, scope, installPath);
           const files = (0, packageFiles_1.filterPackageFilesForPlatform)(await this.fetchFiles(pkg), platform);
-          managedConfig = codexAgentContribution2(pkg, platform, files, this.config);
+          this.assertEntrypoints(pkg, files);
+          if (platform === "opencode" && pkg.manifest.type === "agent") {
+            managedConfig = await this.openCodeAgentContribution(pkg, scope, installPath, files);
+            await this.assertOpenCodeAgentAvailable(pkg, scope, managedConfig);
+          }
+          managedConfig ??= codexAgentContribution2(pkg, platform, files, this.config);
           await this.assertCodexAgentConfigAvailable(pkg, scope, installPath, managedConfig);
           await this.replacePackage(scope, installPath, files, pkg, platform);
+          if (managedConfig?.kind === "opencode-agent")
+            await this.writeOpenCodeAgent(scope, installPath, managedConfig);
         }
         const installed = {
           id: pkg.manifest.id,
@@ -10216,6 +10315,7 @@ var require_packageInstaller = __commonJS({
           sourceBranch: pkg.source.branch,
           sourcePath: pkg.sourcePath,
           ...sourceMetadata2(pkg),
+          ...platform === "opencode" && scope === "global" && this.storage.openCodeConfigRoot ? { openCodeConfigRoot: this.storage.openCodeConfigRoot().identity } : {},
           ...managedConfig === void 0 ? {} : { managedConfig },
           ...platform === "deepseek-harness" && pkg.manifest.type === "rule" ? { harnessProfile: this.config.deepseekHarnessProfile ?? "web" } : {},
           installedPath: installPath,
@@ -10228,6 +10328,13 @@ var require_packageInstaller = __commonJS({
         return this.install(pkg, platform, scope);
       }
       async updateInstalled(pkg, installed) {
+        await this.recoverOpenCodeAgent(installed.scope);
+        this.assertOpenCodeConfigRoot(installed);
+        if (installed.platform === "opencode" && installed.type === "agent")
+          return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.updateInstalledInternal(pkg, installed));
+        return this.updateInstalledInternal(pkg, installed);
+      }
+      async updateInstalledInternal(pkg, installed) {
         if (installed.harnessBundle) {
           this.assertHarnessBundleSource(pkg, installed);
           return this.installHarnessBundle(pkg, installed);
@@ -10253,6 +10360,13 @@ var require_packageInstaller = __commonJS({
         return current;
       }
       async revertInstalled(pkg, installed, expectedRevision) {
+        await this.recoverOpenCodeAgent(installed.scope);
+        this.assertOpenCodeConfigRoot(installed);
+        if (installed.platform === "opencode" && installed.type === "agent")
+          return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.revertInstalledInternal(pkg, installed, expectedRevision));
+        return this.revertInstalledInternal(pkg, installed, expectedRevision);
+      }
+      async revertInstalledInternal(pkg, installed, expectedRevision) {
         if (pkg.sourceRevision === void 0 || pkg.sourceRevision !== expectedRevision) {
           throw new Error("Rollback snapshot revision does not match the current manifest previous_version.");
         }
@@ -10283,6 +10397,9 @@ var require_packageInstaller = __commonJS({
       }
       /** Replaces an explicitly declared predecessor while preserving its target and user metadata. */
       async migrateInstalled(pkg, predecessor) {
+        await this.recoverOpenCodeAgent(predecessor.scope);
+        if (predecessor.platform === "opencode")
+          throw new Error("OpenCode package identity migrations are not supported; uninstall the predecessor before installing the destination.");
         if (!(pkg.manifest.migrations ?? []).some((migration) => (0, migrationPlanning_1.matchesMigration)(pkg, migration, predecessor))) {
           throw new Error("Destination package does not declare the selected predecessor.");
         }
@@ -10298,6 +10415,7 @@ var require_packageInstaller = __commonJS({
           throw new Error("Installed predecessor uses an unexpected managed path.");
         const files = await this.fetchFiles(pkg);
         (0, mcpScripts_1.assertMcpPackageScripts)(pkg, files);
+        this.assertEntrypoints(pkg, files);
         const offloaded = predecessor.installedPath.startsWith(".offload/");
         const targetPath = predecessor.type === "mcp" ? predecessor.installedPath : predecessor.scope === "cloud" ? (0, pathPlanning_1.cloudInstallPath)(predecessor.platform, predecessor.type, pkg.manifest.id) : offloaded ? (0, pathPlanning_1.offloadRelativePath)(predecessor.platform, predecessor.type, pkg.manifest.id) : (0, pathPlanning_1.installRelativePath)(predecessor.platform, predecessor.type, pkg.manifest.id, this.config.platformPathOverrides);
         await this.assertMigrationDestinationAvailable(pkg, predecessor, targetPath);
@@ -10366,14 +10484,19 @@ var require_packageInstaller = __commonJS({
         } else {
           if (installed.scope !== "cloud") {
             const files = (0, packageFiles_1.filterPackageFilesForPlatform)(await this.fetchFiles(pkg), installed.platform);
+            this.assertEntrypoints(pkg, files);
             if (installed.platform === "deepseek-harness" && (installed.type === "skill" || installed.type === "rule")) {
               this.assertHarnessDocument(pkg, files);
               if (installed.type === "rule")
                 await this.harnessProfileManager?.ensureBridge(installed.harnessProfile ?? "web");
             }
-            const managedConfig = codexAgentContribution2(pkg, installed.platform, files, this.config);
+            const managedConfig = installed.platform === "opencode" && installed.type === "agent" ? await this.openCodeAgentContribution(pkg, installed.scope, (0, pathPlanning_1.installRelativePath)("opencode", "agent", installed.id, this.config.platformPathOverrides, installed.scope), files) : codexAgentContribution2(pkg, installed.platform, files, this.config);
+            if (managedConfig?.kind === "opencode-agent")
+              await this.assertOpenCodeAgentAvailable(pkg, installed.scope, managedConfig, installed);
             await this.assertCodexAgentConfigAvailable(pkg, installed.scope, installed.installedPath, managedConfig, installed);
             await this.replacePackage(installed.scope, installed.installedPath, files, pkg, installed.platform);
+            if (managedConfig?.kind === "opencode-agent" && !isOffloaded2(installed))
+              await this.writeOpenCodeAgent(installed.scope, installed.installedPath, managedConfig);
             updated = {
               ...installed,
               version: pkg.manifest.version,
@@ -10397,6 +10520,15 @@ var require_packageInstaller = __commonJS({
         return updated;
       }
       async uninstall(installed) {
+        await this.recoverOpenCodeAgent(installed.scope);
+        this.assertOpenCodeConfigRoot(installed);
+        if (installed.platform === "opencode" && installed.type === "agent")
+          return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.uninstallInternal(installed));
+        return this.uninstallInternal(installed);
+      }
+      async uninstallInternal(installed) {
+        if (installed.platform === "opencode" && !isCanonicalInstalledPath2(installed, this.config))
+          throw new Error("OpenCode package has an unexpected managed path.");
         if (installed.harnessBundle) {
           await this.uninstallHarnessBundle(installed);
           return;
@@ -10410,6 +10542,7 @@ var require_packageInstaller = __commonJS({
           return;
         }
         if (installed.scope !== "cloud") {
+          await this.assertOpenCodeAgentUnmodified(installed);
           await this.assertManagedCodexAgentConfigUnmodified(installed);
           for (const path2 of (0, installPlanning_1.uninstallTargetPaths)(installed, this.config)) {
             await this.deleteRelativeDirectory(installed.scope, path2);
@@ -10418,6 +10551,15 @@ var require_packageInstaller = __commonJS({
         await this.stateStore(installed.scope).remove(installed.id, installed.platform, installed.scope, installed.sourceId);
       }
       async offload(installed) {
+        await this.recoverOpenCodeAgent(installed.scope);
+        this.assertOpenCodeConfigRoot(installed);
+        if (installed.platform === "opencode" && installed.type === "agent")
+          return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.offloadInternal(installed));
+        return this.offloadInternal(installed);
+      }
+      async offloadInternal(installed) {
+        if (installed.platform === "opencode" && !isCanonicalInstalledPath2(installed, this.config))
+          throw new Error("OpenCode package has an unexpected managed path.");
         if (installed.harnessBundle)
           return this.offloadHarnessBundle(installed);
         if (installed.scope === "cloud") {
@@ -10430,11 +10572,14 @@ var require_packageInstaller = __commonJS({
           await this.removeClaudeHookContribution(installed);
         }
         await this.assertManagedCodexAgentConfigUnmodified(installed);
+        await this.assertOpenCodeAgentUnmodified(installed);
         const offloadPath = (0, pathPlanning_1.offloadRelativePath)(installed.platform, installed.type, installed.id);
         await this.moveDirectory(installed.scope, installed.installedPath, offloadPath);
         if (installed.managedConfig?.kind === "codex-agent") {
           await this.deleteRelativeDirectory(installed.scope, installed.managedConfig.configPath);
         }
+        if (installed.managedConfig?.kind === "opencode-agent")
+          await this.deleteRelativeDirectory(installed.scope, installed.managedConfig.configPath);
         const moved = {
           ...installed,
           installedPath: offloadPath,
@@ -10445,6 +10590,15 @@ var require_packageInstaller = __commonJS({
         return moved;
       }
       async hotload(installed) {
+        await this.recoverOpenCodeAgent(installed.scope);
+        this.assertOpenCodeConfigRoot(installed);
+        if (installed.platform === "opencode" && installed.type === "agent")
+          return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.hotloadInternal(installed));
+        return this.hotloadInternal(installed);
+      }
+      async hotloadInternal(installed) {
+        if (installed.platform === "opencode" && !isCanonicalInstalledPath2(installed, this.config))
+          throw new Error("OpenCode package has an unexpected managed path.");
         if (installed.harnessBundle)
           return this.hotloadHarnessBundle(installed);
         if (installed.scope === "cloud") {
@@ -10462,7 +10616,9 @@ var require_packageInstaller = __commonJS({
           await this.restoreClaudeHookContribution(installed);
         }
         await this.assertManagedCodexAgentConfigUnmodified(installed);
-        const activePath = (0, pathPlanning_1.installRelativePath)(installed.platform, installed.type, installed.id, this.config.platformPathOverrides);
+        const activePath = (0, pathPlanning_1.installRelativePath)(installed.platform, installed.type, installed.id, this.config.platformPathOverrides, installed.scope);
+        if (installed.managedConfig?.kind === "opencode-agent" && await this.storage.exists(installed.scope, installed.managedConfig.configPath))
+          throw new Error("OpenCode agent discovery file already exists.");
         if (installed.managedConfig?.kind === "codex-agent" && await this.storage.exists(installed.scope, installed.managedConfig.configPath)) {
           throw new Error(`Codex agent config '${installed.managedConfig.configPath}' already exists while the package is offloaded.`);
         }
@@ -10470,6 +10626,8 @@ var require_packageInstaller = __commonJS({
         if (installed.managedConfig?.kind === "codex-agent") {
           await this.materializeCodexAgentConfig(installed.scope, activePath, installed.id, installed.managedConfig);
         }
+        if (installed.managedConfig?.kind === "opencode-agent")
+          await this.writeOpenCodeAgent(installed.scope, activePath, installed.managedConfig);
         const moved = {
           ...installed,
           installedPath: activePath,
@@ -10812,13 +10970,21 @@ var require_packageInstaller = __commonJS({
         await manager.removePresetRoot(profile, bundlePath, presetRoot);
       }
       async installMcp(pkg, platform, action, installedAt = (/* @__PURE__ */ new Date()).toISOString(), previous, persistState = true, transform = (installed) => installed) {
+        if (platform === "opencode") {
+          const owner = previous ?? (await this.listInstalled()).find((item) => item.platform === platform && item.type === "mcp" && item.scope === "global" && item.id === pkg.manifest.id && item.sourceId === pkg.source.id);
+          if (owner)
+            this.assertOpenCodeConfigRoot(owner);
+        }
         await this.assertNoMcpCollision(pkg, platform, previous);
         const files = await this.fetchFiles(pkg);
         (0, mcpScripts_1.assertMcpPackageScripts)(pkg, files);
+        this.assertEntrypoints(pkg, files);
         const hostConfig = (0, mcpConfig_1.readMcpHostConfig)(pkg, platform, files);
         const installedPath = (0, mcpConfig_1.mcpConfigRelativePath)(platform);
+        if (platform === "opencode" && await this.storage.exists("global", ".config/opencode/opencode.jsonc"))
+          throw new Error("OpenCode JSONC configuration exists; MCP configuration changes are not supported for JSONC.");
         const existingContent = await this.readOptionalText("global", installedPath);
-        const nextContent = platform === "codex" ? (0, mcpConfig_1.upsertCodexMcpServer)(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig2(previous)?.serverConfig) : (0, mcpConfig_1.upsertJsonMcpServer)(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig2(previous)?.serverConfig);
+        const nextContent = platform === "opencode" ? (0, mcpConfig_1.editOpenCodeMcpServer)(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig2(previous)?.serverConfig) : platform === "codex" ? (0, mcpConfig_1.upsertCodexMcpServer)(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig2(previous)?.serverConfig) : (0, mcpConfig_1.upsertJsonMcpServer)(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig2(previous)?.serverConfig);
         const preparedPayload = await this.prepareMcpPayload(pkg, platform, files, action, previous?.managedPayloadPath);
         let configWritten = false;
         try {
@@ -10834,6 +11000,7 @@ var require_packageInstaller = __commonJS({
             sourceBranch: pkg.source.branch,
             sourcePath: pkg.sourcePath,
             ...sourceMetadata2(pkg),
+            ...platform === "opencode" && this.storage.openCodeConfigRoot ? { openCodeConfigRoot: this.storage.openCodeConfigRoot().identity } : {},
             managedConfig: { kind: "mcp", serverName: hostConfig.serverName, serverConfig: hostConfig.serverConfig },
             managedPayloadPath: preparedPayload.path,
             installedPath,
@@ -10864,14 +11031,16 @@ var require_packageInstaller = __commonJS({
           await this.stateStore(installed.scope).remove(installed.id, installed.platform, installed.scope, installed.sourceId);
           return;
         }
+        if (installed.platform === "opencode" && await this.storage.exists("global", ".config/opencode/opencode.jsonc"))
+          throw new Error("OpenCode JSONC configuration exists; MCP configuration changes are not supported for JSONC.");
+        const existingContent = await this.readOptionalText("global", configPath2);
+        const nextContent = installed.platform === "opencode" ? (0, mcpConfig_1.editOpenCodeMcpServer)(existingContent, installed.id, void 0, managedMcpConfig2(installed)?.serverConfig) : installed.platform === "codex" ? (0, mcpConfig_1.removeCodexMcpServer)(existingContent, installed.id) : (0, mcpConfig_1.removeJsonMcpServer)(existingContent, installed.id, managedMcpConfig2(installed)?.serverConfig);
         if (installed.managedPayloadPath) {
           if (!installed.sourceId || installed.managedPayloadPath !== (0, pathPlanning_1.mcpPayloadRelativePath)(installed.platform, installed.sourceId, installed.id)) {
             throw new Error(`MCP package '${installed.id}' has an unexpected managed payload path and will not execute it.`);
           }
           await this.runMcpScript(installed.managedPayloadPath, mcpScripts_1.mcpUninstallScript, "uninstall", installed.platform);
         }
-        const existingContent = await this.readOptionalText("global", configPath2);
-        const nextContent = installed.platform === "codex" ? (0, mcpConfig_1.removeCodexMcpServer)(existingContent, installed.id) : (0, mcpConfig_1.removeJsonMcpServer)(existingContent, installed.id, managedMcpConfig2(installed)?.serverConfig);
         if (nextContent !== void 0 && nextContent !== existingContent) {
           await this.writeText("global", configPath2, nextContent);
         }
@@ -10929,7 +11098,8 @@ var require_packageInstaller = __commonJS({
       }
       async installClaudeHook(pkg, scope, installedAt = (/* @__PURE__ */ new Date()).toISOString(), previous, persistState = true) {
         const files = await this.fetchFiles(pkg);
-        const entrypoint = files.find((file) => file.relativePath === pkg.manifest.entrypoint);
+        this.assertEntrypoints(pkg, files);
+        const entrypoint = files.find((file) => file.relativePath === (pkg.manifest.platformEntrypoints?.claude ?? pkg.manifest.entrypoint));
         if (!entrypoint) {
           throw new Error(`Claude hook '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
         }
@@ -10966,7 +11136,8 @@ var require_packageInstaller = __commonJS({
       }
       async updateOffloadedClaudeHook(pkg, installed) {
         const files = await this.fetchFiles(pkg);
-        const entrypoint = files.find((file) => file.relativePath === pkg.manifest.entrypoint);
+        this.assertEntrypoints(pkg, files);
+        const entrypoint = files.find((file) => file.relativePath === (pkg.manifest.platformEntrypoints?.claude ?? pkg.manifest.entrypoint));
         if (!entrypoint) {
           throw new Error(`Claude hook '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
         }
@@ -11012,7 +11183,7 @@ var require_packageInstaller = __commonJS({
         const payloadFiles = files.filter((file) => !(0, manifestSchema_1.isRootManifestFile)(file.relativePath));
         const codexAgent = codexAgentContribution2(pkg, platform, files, this.config);
         if (codexAgent) {
-          const entrypoint2 = payloadFiles.find((file) => file.relativePath === pkg.manifest.entrypoint);
+          const entrypoint2 = payloadFiles.find((file) => file.relativePath === (pkg.manifest.platformEntrypoints?.[platform] ?? pkg.manifest.entrypoint));
           await this.replaceDirectory(scope, installPath, payloadFiles);
           const activePath = (0, pathPlanning_1.installRelativePath)(platform, pkg.manifest.type, pkg.manifest.id, this.config.platformPathOverrides);
           if (installPath === activePath)
@@ -11023,7 +11194,7 @@ var require_packageInstaller = __commonJS({
           await this.replaceDirectory(scope, installPath, payloadFiles);
           return;
         }
-        const entrypoint = payloadFiles.find((file) => file.relativePath === pkg.manifest.entrypoint);
+        const entrypoint = payloadFiles.find((file) => file.relativePath === (pkg.manifest.platformEntrypoints?.[platform] ?? pkg.manifest.entrypoint));
         if (!entrypoint) {
           throw new Error(`Claude package '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
         }
@@ -11032,6 +11203,207 @@ var require_packageInstaller = __commonJS({
         }
         await this.deleteRelativeDirectory(scope, installPath);
         await this.storage.writeFile(scope, installPath, entrypoint.content);
+      }
+      assertEntrypoints(pkg, files) {
+        for (const path2 of [pkg.manifest.entrypoint, ...Object.values(pkg.manifest.platformEntrypoints ?? {})]) {
+          if (!files.some((file) => file.relativePath === path2))
+            throw new Error(`Package '${pkg.manifest.id}' is missing entrypoint '${path2}'.`);
+        }
+      }
+      assertOpenCodeConfigRoot(installed) {
+        if (installed.platform !== "opencode" || installed.scope !== "global")
+          return;
+        const root = this.storage.openCodeConfigRoot?.();
+        if (!root) {
+          if (installed.openCodeConfigRoot)
+            throw new Error("This host cannot verify the OpenCode configuration root.");
+          return;
+        }
+        if (installed.openCodeConfigRoot ? installed.openCodeConfigRoot !== root.identity : !root.isDefault)
+          throw new Error("OpenCode configuration directory changed since installation. Restore the original environment before modifying this package.");
+      }
+      /** Restore the owned payload, discovery file, and state if an agent operation fails. */
+      async withOpenCodeAgentRollback(scope, id, action) {
+        if (scope === "cloud" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id))
+          throw new Error("Invalid OpenCode agent installation identity.");
+        if (!this.storage.listFiles)
+          throw new Error("This host cannot safely snapshot OpenCode agent files.");
+        await this.recoverOpenCodeAgent(scope, false);
+        const active = (0, pathPlanning_1.installRelativePath)("opencode", "agent", id, this.config.platformPathOverrides, scope);
+        const offloaded = (0, pathPlanning_1.offloadRelativePath)("opencode", "agent", id);
+        const configPath2 = (0, pathPlanning_1.safeJoinRelative)(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${id}.md`);
+        const owners = (await this.stateStore(scope).read()).packages.filter((item) => item.platform === "opencode" && item.type === "agent" && item.scope === scope && item.id === id);
+        for (const owner of owners) {
+          this.assertOpenCodeConfigRoot(owner);
+          await this.assertOpenCodeAgentUnmodified(owner);
+        }
+        for (const target of [active, offloaded]) {
+          if (await this.storage.exists(scope, target) && !owners.some((owner) => owner.installedPath === target))
+            throw new Error(`OpenCode package path '${target}' exists without matching marketplace ownership.`);
+        }
+        if (await this.storage.exists(scope, configPath2) && !owners.some((owner) => owner.managedConfig?.kind === "opencode-agent" && owner.managedConfig.configPath === configPath2))
+          throw new Error(`OpenCode agent '${configPath2}' exists without matching marketplace ownership.`);
+        const directories = await Promise.all([active, offloaded].map(async (path2) => ({ path: path2, files: await this.snapshotDirectory(scope, path2) })));
+        const files = await Promise.all([configPath2, (0, pathPlanning_1.stateRelativePath)()].map(async (path2) => ({ path: path2, content: await this.storage.readFile(scope, path2) })));
+        const transactionId = (0, node_crypto_1.randomUUID)();
+        const journal = { version: 1, transactionId, ownerPid: process.pid, id, scope, active, rootIdentity: scope === "global" ? this.storage.openCodeConfigRoot?.().identity ?? null : null, directories: directories.map((item) => ({ path: item.path, files: item.files?.map((file) => ({ path: file.relativePath, content: Buffer.from(file.content).toString("base64"), sha256: sha2562(file.content) })) ?? null })), files: files.map((item) => ({ path: item.path, content: item.content === void 0 ? null : Buffer.from(item.content).toString("base64"), sha256: item.content === void 0 ? null : sha2562(item.content) })) };
+        const encodedJournal = Buffer.from(JSON.stringify(journal), "utf8");
+        if (encodedJournal.byteLength > maxOpenCodeJournalBytes2)
+          throw new Error("OpenCode agent snapshot is too large for safe recovery.");
+        activeOpenCodeTransactions2.add(transactionId);
+        try {
+          await this.storage.writeFileAtomic(scope, openCodeJournalPath2, encodedJournal);
+        } catch (error) {
+          activeOpenCodeTransactions2.delete(transactionId);
+          throw error;
+        }
+        let completed = false;
+        let result;
+        try {
+          result = await action();
+          completed = true;
+          await this.storage.remove(scope, openCodeJournalPath2);
+          return result;
+        } catch (error) {
+          if (completed && !await this.storage.exists(scope, openCodeJournalPath2))
+            return result;
+          try {
+            await this.restoreOpenCodeSnapshots(scope, directories, files);
+            await this.storage.remove(scope, openCodeJournalPath2);
+          } catch (failure) {
+            throw new AggregateError([error, failure], "OpenCode agent operation failed and rollback was incomplete; recovery will retry.", { cause: error });
+          }
+          throw error;
+        } finally {
+          activeOpenCodeTransactions2.delete(transactionId);
+        }
+      }
+      async restoreOpenCodeSnapshots(scope, directories, files) {
+        for (const snapshot of directories) {
+          const current = await this.snapshotDirectory(scope, snapshot.path);
+          if (!samePackageFiles2(current, snapshot.files)) {
+            if (snapshot.files === void 0)
+              await this.storage.remove(scope, snapshot.path);
+            else
+              await this.storage.replaceDirectory(scope, snapshot.path, snapshot.files);
+          }
+        }
+        for (const snapshot of files) {
+          const current = await this.storage.readFile(scope, snapshot.path);
+          if (!sameOptionalBytes2(current, snapshot.content)) {
+            if (snapshot.content === void 0)
+              await this.storage.remove(scope, snapshot.path);
+            else
+              await this.storage.writeFileAtomic(scope, snapshot.path, snapshot.content);
+          }
+        }
+      }
+      async recoverOpenCodeAgent(scope, allowActive = true, locked = false) {
+        if (scope === "cloud")
+          return;
+        const content = await this.storage.readFile(scope, openCodeJournalPath2);
+        if (!content)
+          return;
+        if (content.byteLength > maxOpenCodeJournalBytes2)
+          throw new Error("OpenCode agent recovery journal exceeds the safe size limit.");
+        const value = JSON.parse(Buffer.from(content).toString("utf8"));
+        if (!isRecord9(value) || value.version !== 1 || typeof value.transactionId !== "string" || !/^[0-9a-f-]{36}$/.test(value.transactionId) || typeof value.ownerPid !== "number" || !Number.isSafeInteger(value.ownerPid) || value.ownerPid <= 0 || value.scope !== scope || typeof value.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(value.id))
+          throw new Error("Invalid OpenCode agent recovery journal.");
+        if (activeOpenCodeTransactions2.has(value.transactionId)) {
+          if (!allowActive)
+            throw new Error("An OpenCode agent operation is already running.");
+          return;
+        }
+        if (!locked && this.storage.withRecoveryLock)
+          return this.storage.withRecoveryLock(scope, () => this.recoverOpenCodeAgent(scope, allowActive, true));
+        if (value.ownerPid !== process.pid && isProcessAlive2(value.ownerPid))
+          throw new Error("An OpenCode agent operation is still running; recovery cannot start.");
+        if (value.rootIdentity !== (scope === "global" ? this.storage.openCodeConfigRoot?.().identity ?? null : null))
+          throw new Error("OpenCode configuration directory changed during an interrupted operation; restore the original environment to recover it.");
+        const active = (0, pathPlanning_1.installRelativePath)("opencode", "agent", value.id, this.config.platformPathOverrides, scope);
+        const expectedDirectories = [active, (0, pathPlanning_1.offloadRelativePath)("opencode", "agent", value.id)];
+        const expectedFiles = [(0, pathPlanning_1.safeJoinRelative)(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${value.id}.md`), (0, pathPlanning_1.stateRelativePath)()];
+        if (value.active !== active || !Array.isArray(value.directories) || value.directories.length !== 2 || !Array.isArray(value.files) || value.files.length !== 2)
+          throw new Error("Invalid OpenCode agent recovery journal paths.");
+        const directories = value.directories.map((item, index) => {
+          if (!isRecord9(item) || item.path !== expectedDirectories[index] || item.files !== null && !Array.isArray(item.files))
+            throw new Error("Invalid OpenCode agent recovery directory.");
+          const files2 = item.files === null ? void 0 : item.files.map((file) => {
+            if (!isRecord9(file) || typeof file.path !== "string" || (0, pathPlanning_1.safeJoinRelative)(file.path) !== file.path)
+              throw new Error("Unsafe OpenCode agent recovery file.");
+            return { relativePath: file.path, content: decodeJournalBytes2(file.content, file.sha256) };
+          });
+          if (files2 && new Set(files2.map((file) => file.relativePath)).size !== files2.length)
+            throw new Error("Duplicate OpenCode agent recovery file.");
+          return { path: expectedDirectories[index], files: files2 };
+        });
+        const files = value.files.map((item, index) => {
+          if (!isRecord9(item) || item.path !== expectedFiles[index])
+            throw new Error("Invalid OpenCode agent recovery file path.");
+          return { path: expectedFiles[index], content: item.content === null && item.sha256 === null ? void 0 : decodeJournalBytes2(item.content, item.sha256) };
+        });
+        await this.restoreOpenCodeSnapshots(scope, directories, files);
+        await this.storage.remove(scope, openCodeJournalPath2);
+      }
+      async snapshotDirectory(scope, path2) {
+        if (!await this.storage.exists(scope, path2))
+          return void 0;
+        if (!this.storage.listFiles)
+          throw new Error("This host cannot safely snapshot OpenCode agent files.");
+        const names = await this.storage.listFiles(scope, path2);
+        return Promise.all([...names].sort().map(async (name2) => {
+          const content = await this.storage.readFile(scope, (0, pathPlanning_1.safeJoinRelative)(path2, name2));
+          if (content === void 0)
+            throw new Error(`OpenCode agent file '${name2}' disappeared while taking a snapshot.`);
+          return { relativePath: (0, pathPlanning_1.safeJoinRelative)(name2), content };
+        }));
+      }
+      async openCodeAgentContribution(pkg, scope, activePath, files) {
+        const entrypoint = pkg.manifest.platformEntrypoints?.opencode ?? pkg.manifest.entrypoint;
+        if (!entrypoint.endsWith(".md"))
+          throw new Error("OpenCode agent entrypoint must be Markdown.");
+        const file = files.find((item) => item.relativePath === entrypoint);
+        if (!file || !this.storage.resolveLocalPath)
+          throw new Error("OpenCode agent requires its entrypoint and a local filesystem path.");
+        const root = await this.storage.resolveLocalPath(scope, activePath);
+        const content = Buffer.from(Buffer.from(file.content).toString("utf8").replaceAll("{{packageRoot}}", root.replaceAll("\\", "/")), "utf8");
+        const configPath2 = (0, pathPlanning_1.safeJoinRelative)(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${pkg.manifest.id}.md`);
+        return { kind: "opencode-agent", configPath: configPath2, entrypoint, contentSha256: sha2562(content) };
+      }
+      async assertOpenCodeAgentAvailable(pkg, scope, contribution, knownOwner) {
+        if (!await this.storage.exists(scope, contribution.configPath))
+          return;
+        if (knownOwner && isOffloaded2(knownOwner))
+          throw new Error(`OpenCode agent '${contribution.configPath}' already exists while the package is offloaded.`);
+        const owner = knownOwner ?? (await this.listInstalled()).find((item) => item.platform === "opencode" && item.scope === scope && item.sourceId === pkg.source.id && (item.qualifiedName ?? item.id) === pkg.manifest.qualifiedName);
+        if (owner?.managedConfig?.kind !== "opencode-agent" || owner.managedConfig.configPath !== contribution.configPath)
+          throw new Error(`OpenCode agent '${contribution.configPath}' already exists without matching ownership.`);
+        await this.assertOpenCodeAgentUnmodified(owner);
+      }
+      async assertOpenCodeAgentUnmodified(installed) {
+        const managed = installed.managedConfig;
+        if (managed?.kind !== "opencode-agent")
+          return;
+        const expected = (0, pathPlanning_1.safeJoinRelative)(installed.scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${installed.id}.md`);
+        if (installed.platform !== "opencode" || installed.type !== "agent" || managed.configPath !== expected)
+          throw new Error("Invalid OpenCode agent ownership metadata.");
+        const content = await this.storage.readFile(installed.scope, expected);
+        if (content && isOffloaded2(installed))
+          throw new Error(`OpenCode agent '${expected}' exists while the package is offloaded.`);
+        if (content && sha2562(content) !== managed.contentSha256)
+          throw new Error(`OpenCode agent '${expected}' was modified outside AI Marketplace.`);
+      }
+      async writeOpenCodeAgent(scope, activePath, managed) {
+        if (!this.storage.resolveLocalPath)
+          throw new Error("OpenCode agents require a local filesystem path.");
+        const file = await this.storage.readFile(scope, (0, pathPlanning_1.safeJoinRelative)(activePath, managed.entrypoint));
+        if (!file)
+          throw new Error("OpenCode agent entrypoint is missing.");
+        const root = await this.storage.resolveLocalPath(scope, activePath);
+        const content = Buffer.from(Buffer.from(file).toString("utf8").replaceAll("{{packageRoot}}", root.replaceAll("\\", "/")), "utf8");
+        if (sha2562(content) !== managed.contentSha256)
+          throw new Error("OpenCode agent entrypoint does not match its ownership metadata.");
+        await this.storage.writeFileAtomic(scope, managed.configPath, content);
       }
       async assertCodexAgentConfigAvailable(pkg, scope, installPath, contribution, knownOwner) {
         if (contribution?.kind !== "codex-agent" || !await this.storage.exists(scope, contribution.configPath))
@@ -11065,9 +11437,19 @@ var require_packageInstaller = __commonJS({
         await this.storage.writeFileAtomic(scope, managed.configPath, content);
       }
       async assertNoInstallCollision(pkg, platform, scope, installPath) {
-        const collision = (await this.listInstalled()).find((item) => item.platform === platform && item.scope === scope && item.installedPath === installPath && (item.sourceId !== pkg.source.id || (item.qualifiedName ?? item.id) !== pkg.manifest.qualifiedName));
+        const installed = await this.listInstalled();
+        if (platform === "opencode" && scope === "global") {
+          for (const item of installed.filter((entry) => entry.platform === platform && entry.scope === scope && entry.id === pkg.manifest.id && entry.sourceId === pkg.source.id))
+            this.assertOpenCodeConfigRoot(item);
+        }
+        if (platform === "opencode" && installed.some((item) => item.platform === platform && item.scope === scope && item.sourceId === pkg.source.id && (item.qualifiedName ?? item.id) === pkg.manifest.qualifiedName && isOffloaded2(item)))
+          throw new Error("OpenCode package is offloaded; hotload it before installing again.");
+        const collision = installed.find((item) => item.platform === platform && item.scope === scope && item.installedPath === installPath && (item.sourceId !== pkg.source.id || (item.qualifiedName ?? item.id) !== pkg.manifest.qualifiedName));
         if (collision) {
           throw new Error(`Install path '${installPath}' is already managed by '${collision.qualifiedName ?? collision.id}' from another source.`);
+        }
+        if (platform === "opencode" && await this.storage.exists(scope, installPath) && !installed.some((item) => item.platform === platform && item.scope === scope && item.installedPath === installPath && item.sourceId === pkg.source.id && (item.qualifiedName ?? item.id) === pkg.manifest.qualifiedName)) {
+          throw new Error(`OpenCode package path '${installPath}' exists without matching marketplace ownership.`);
         }
       }
       async assertMigrationDestinationAvailable(pkg, predecessor, destination) {
@@ -11218,7 +11600,7 @@ var require_packageInstaller = __commonJS({
       if (platform !== "codex" || pkg.manifest.type !== "agent")
         return void 0;
       const expectedEntrypoint = `${pkg.manifest.id}.toml`;
-      if (pkg.manifest.entrypoint !== expectedEntrypoint) {
+      if ((pkg.manifest.platformEntrypoints?.[platform] ?? pkg.manifest.entrypoint) !== expectedEntrypoint) {
         throw new Error(`Codex agent '${pkg.manifest.id}' entrypoint must be '${expectedEntrypoint}'.`);
       }
       const entrypoint = files.find((file) => file.relativePath === expectedEntrypoint);
@@ -11229,6 +11611,30 @@ var require_packageInstaller = __commonJS({
         configPath: (0, pathPlanning_1.codexAgentConfigRelativePath)(pkg.manifest.id, config.platformPathOverrides),
         contentSha256: sha2562(entrypoint.content)
       };
+    }
+    function sameOptionalBytes2(left, right) {
+      return left === void 0 || right === void 0 ? left === right : Buffer.from(left).equals(Buffer.from(right));
+    }
+    function decodeJournalBytes2(content, hash) {
+      if (typeof content !== "string" || typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash) || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(content))
+        throw new Error("Invalid OpenCode agent recovery content.");
+      const bytes = Buffer.from(content, "base64");
+      if (sha2562(bytes) !== hash)
+        throw new Error("OpenCode agent recovery content hash mismatch.");
+      return bytes;
+    }
+    function isProcessAlive2(pid) {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        return !(error && typeof error === "object" && "code" in error && error.code === "ESRCH");
+      }
+    }
+    function samePackageFiles2(left, right) {
+      if (!left || !right)
+        return left === right;
+      return left.length === right.length && left.every((file, index) => file.relativePath === right[index].relativePath && sameOptionalBytes2(file.content, right[index].content));
     }
     function sha2562(content) {
       return (0, node_crypto_1.createHash)("sha256").update(content).digest("hex");
@@ -11249,7 +11655,7 @@ var require_packageInstaller = __commonJS({
       if (installed.scope !== "workspace" && installed.scope !== "global") {
         return false;
       }
-      return installed.installedPath === (0, pathPlanning_1.installRelativePath)(installed.platform, installed.type, installed.id, config.platformPathOverrides) || isOffloaded2(installed);
+      return installed.installedPath === (0, pathPlanning_1.installRelativePath)(installed.platform, installed.type, installed.id, config.platformPathOverrides, installed.scope) || isOffloaded2(installed);
     }
     function managedMcpConfig2(installed) {
       return installed?.managedConfig?.kind === "mcp" ? installed.managedConfig : void 0;
@@ -11479,6 +11885,8 @@ var require_marketplaceModel = __commonJS({
     function supportsPlatformScope2(pkg, platform, scope) {
       if (!pkg.manifest.platforms.includes(platform) || !pkg.manifest.delivery.includes(scope))
         return false;
+      if (platform === "opencode")
+        return scope !== "cloud" && (pkg.manifest.type === "skill" || pkg.manifest.type === "agent" || pkg.manifest.type === "mcp" && scope === "global");
       if (platform !== "deepseek-harness")
         return true;
       return scope === "global" || scope === "workspace" && (pkg.manifest.type === "skill" || pkg.manifest.type === "rule");
@@ -11491,7 +11899,7 @@ var require_marketplaceModel = __commonJS({
       return platform ? [{ action: "installGlobal", scope: "global", platform, label: `Configure for ${platformLabel2(platform)} in user directory` }] : [];
     }
     function mcpInstallPlatformCandidates2(pkg, installed, defaultPlatform) {
-      return orderPlatforms2(pkg.manifest.platforms, defaultPlatform).filter((platform) => !isInstalled2(installed, platform, "global"));
+      return orderPlatforms2(pkg.manifest.platforms, defaultPlatform).filter((platform) => supportsPlatformScope2(pkg, platform, "global")).filter((platform) => !isInstalled2(installed, platform, "global"));
     }
     function isInstalled2(installed, platform, scope) {
       return installed.some((item) => item.platform === platform && item.scope === scope);
@@ -11527,6 +11935,8 @@ var require_marketplaceModel = __commonJS({
           return "Claude";
         case "deepseek-harness":
           return "DeepSeek Harness";
+        case "opencode":
+          return "OpenCode";
       }
     }
   }
@@ -11557,7 +11967,8 @@ var require_autoDiscovery = __commonJS({
           if (packageType === "mcp") {
             continue;
           }
-          await discoverRoot2(options, discovered, seen, diagnostics, platform, packageType, (0, pathPlanning_1.installRootRelativePath)(platform, packageType, options.config.platformPathOverrides), true);
+          const root = platform === "opencode" && packageType === "skill" && options.scope === "global" ? ".config/opencode/skills" : (0, pathPlanning_1.installRootRelativePath)(platform, packageType, options.config.platformPathOverrides);
+          await discoverRoot2(options, discovered, seen, diagnostics, platform, packageType, root, true);
           await discoverRoot2(options, discovered, seen, diagnostics, platform, packageType, (0, pathPlanning_1.offloadRootRelativePath)(platform, packageType), false);
         }
       }
@@ -11631,6 +12042,7 @@ var require_autoDiscovery = __commonJS({
           sourceId: catalogPackage.source.id,
           qualifiedName: manifest.qualifiedName,
           group: manifest.group,
+          ...platform === "opencode" && options.scope === "global" && options.openCodeConfigRoot ? { openCodeConfigRoot: options.openCodeConfigRoot } : {},
           installedPath: packageRoot,
           installedAt: options.now(),
           hotloaded
@@ -11685,7 +12097,8 @@ var require_groupInstall = __commonJS({
         const identity = (0, marketplaceModel_1.packageIdentity)(pkg);
         if (installed.some((item) => (0, marketplaceModel_1.installedIdentity)(item) === identity || item.sourceId === void 0 && item.id === pkg.manifest.id))
           return [];
-        const platform = pkg.manifest.platforms.includes(defaultPlatform) ? defaultPlatform : pkg.manifest.platforms[0];
+        const eligible = pkg.manifest.platforms.filter((candidate) => (0, marketplaceModel_1.supportsPlatformScope)(pkg, candidate, "global"));
+        const platform = eligible.includes(defaultPlatform) ? defaultPlatform : eligible[0];
         return platform ? [{ pkg, platform }] : [];
       });
     }
@@ -11710,7 +12123,7 @@ var require_defaultPackages = __commonJS({
     var packages_1 = require_packages();
     var marketplaceModel_1 = require_marketplaceModel();
     function defaultPackageInstallPlans3(packages, installed, defaultPlatform, config) {
-      return packages.filter(isDefaultPackage2).filter((pkg) => config === void 0 || (config.repositories ?? []).some((source) => source.id === pkg.source.id && source.allowDefaultPackages)).filter((pkg) => pkg.manifest.delivery.includes("global")).filter((pkg) => !installed.some((item) => (0, marketplaceModel_1.installedIdentity)(item) === (0, marketplaceModel_1.packageIdentity)(pkg) || item.sourceId === void 0 && item.id === pkg.manifest.id)).map((pkg) => ({
+      return packages.filter(isDefaultPackage2).filter((pkg) => config === void 0 || (config.repositories ?? []).some((source) => source.id === pkg.source.id && source.allowDefaultPackages)).filter((pkg) => pkg.manifest.delivery.includes("global")).filter((pkg) => pkg.manifest.platforms.some((platform) => (0, marketplaceModel_1.supportsPlatformScope)(pkg, platform, "global"))).filter((pkg) => !installed.some((item) => (0, marketplaceModel_1.installedIdentity)(item) === (0, marketplaceModel_1.packageIdentity)(pkg) || item.sourceId === void 0 && item.id === pkg.manifest.id)).map((pkg) => ({
         pkg,
         platform: preferredPlatform2(pkg, defaultPlatform)
       }));
@@ -11719,7 +12132,7 @@ var require_defaultPackages = __commonJS({
       return pkg.manifest.defaultInstall === true || pkg.manifest.defaultInstall === void 0 && pkg.manifest.tags.some((tag) => tag.trim().toLowerCase() === "default");
     }
     function preferredPlatform2(pkg, defaultPlatform) {
-      return orderedPlatforms2(pkg.manifest.platforms, defaultPlatform)[0];
+      return orderedPlatforms2(pkg.manifest.platforms.filter((platform) => (0, marketplaceModel_1.supportsPlatformScope)(pkg, platform, "global")), defaultPlatform)[0];
     }
     function orderedPlatforms2(availablePlatforms, defaultPlatform) {
       return [...availablePlatforms].sort((left, right) => {
@@ -12352,15 +12765,15 @@ var require_out = __commonJS({
 
 // plugins/ai-marketplace-harness/src/index.ts
 import { spawn as spawn3 } from "node:child_process";
-import { lstat as lstat4, readdir, readFile as readFile2, rename as rename2, unlink, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat4, readdir as readdir2, readFile as readFile2, rename as rename2, unlink, writeFile as writeFile2 } from "node:fs/promises";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname2, isAbsolute as isAbsolute4, join as join3, relative as relative3, resolve as resolve5 } from "node:path";
+import { dirname as dirname2, isAbsolute as isAbsolute5, join as join4, relative as relative3, resolve as resolve6 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // packages/marketplace-core/src/types/packages.ts
 var packageTypes = ["skill", "command", "mcp", "agent", "hook", "rule"];
-var platforms = ["codex", "cursor", "github-copilot", "claude", "deepseek-harness"];
+var platforms = ["codex", "cursor", "github-copilot", "claude", "deepseek-harness", "opencode"];
 var installScopes = ["workspace", "global", "cloud"];
 
 // packages/marketplace-core/src/services/azureDevOpsClient.ts
@@ -12368,6 +12781,7 @@ import { TextDecoder } from "node:util";
 
 // packages/marketplace-core/src/services/pathPlanning.ts
 import * as path from "path";
+import { createHash } from "node:crypto";
 var PathSafetyError = class extends Error {
   constructor(message5) {
     super(message5);
@@ -12407,6 +12821,14 @@ var defaultInstallRoots = {
     hook: ".claude/hooks",
     rule: ".claude/rules"
   },
+  opencode: {
+    skill: ".opencode/skills",
+    agent: ".ai_marketplace/opencode/agents",
+    command: ".opencode/commands",
+    mcp: ".opencode/mcps",
+    hook: ".opencode/hooks",
+    rule: ".opencode/rules"
+  },
   "deepseek-harness": {
     skill: ".dsh/skills",
     command: ".ai_marketplace/deepseek-harness/bundles",
@@ -12416,7 +12838,8 @@ var defaultInstallRoots = {
     rule: ".dsh/rules"
   }
 };
-function installRelativePath(platform, packageType, packageId, overrides) {
+function installRelativePath(platform, packageType, packageId, overrides, scope = "workspace") {
+  if (platform === "opencode" && packageType === "skill" && scope === "global") return safeJoinRelative(".config/opencode/skills", packageId);
   const base = safeJoinRelative(installRootRelativePath(platform, packageType, overrides), packageId);
   return platform === "claude" && isClaudeFlatFileType(packageType) ? `${base}.md` : base;
 }
@@ -12533,6 +12956,13 @@ var canonicalManifestFields = Object.freeze(Object.fromEntries([
   "package.description",
   "package.group",
   "package.entrypoint",
+  "package.platform_entrypoints",
+  "package.platform_entrypoints.codex",
+  "package.platform_entrypoints.cursor",
+  "package.platform_entrypoints.github-copilot",
+  "package.platform_entrypoints.claude",
+  "package.platform_entrypoints.deepseek-harness",
+  "package.platform_entrypoints.opencode",
   "targets",
   "targets.platforms",
   "targets.delivery",
@@ -12697,7 +13127,15 @@ function validateMarketplaceManifest(value, source) {
   };
   if (!isSemanticVersion(readString(pkg, "version", source))) throw new ValidationError(`Manifest at ${source} has an invalid SemVer 2.0 package.version.`);
   for (const [path2, values] of [["targets.platforms", canonicalPlatforms], ["targets.delivery", canonicalDelivery], ["metadata.tags", tags]]) assertUniqueStrings(values, path2, source);
-  const manifest = { ...validateNormalizedManifest(flat, source), defaultInstall };
+  const normalized = validateNormalizedManifest(flat, source);
+  const overrides = optionalRecord(pkg, "platform_entrypoints", source);
+  const platformEntrypoints = {};
+  for (const [platform, entry] of Object.entries(overrides ?? {})) {
+    if (!isPlatform(platform) || !normalized.platforms.includes(platform)) throw new ValidationError(`Manifest at ${source} has an undeclared platform entrypoint '${platform}'.`);
+    if (typeof entry !== "string" || entry.length === 0 || entry.includes("\\") || entry.startsWith("/") || entry.includes("..") || /^[a-zA-Z]:/.test(entry)) throw new ValidationError(`Manifest at ${source} has an unsafe platform entrypoint.`);
+    platformEntrypoints[platform] = entry;
+  }
+  const manifest = { ...normalized, defaultInstall, ...overrides ? { platformEntrypoints } : {} };
   return { manifest, compatibility: { schemaVersion, minimumReaderSchemaVersion }, diagnostics };
 }
 function validateNormalizedManifest(value, source) {
@@ -13186,7 +13624,7 @@ function summarizeErrorBody(text) {
   return text.replace(/\s+/g, " ").trim().slice(0, 600);
 }
 async function delay(milliseconds) {
-  await new Promise((resolve6) => setTimeout(resolve6, milliseconds));
+  await new Promise((resolve7) => setTimeout(resolve7, milliseconds));
 }
 
 // packages/marketplace-core/src/services/azureDevOpsClient.ts
@@ -13916,14 +14354,18 @@ function sortPackages(packages) {
 }
 
 // packages/marketplace-core/src/services/packageInstaller.ts
-import { createHash as createHash2, randomUUID } from "node:crypto";
+import { createHash as createHash3, randomUUID } from "node:crypto";
 
 // packages/marketplace-core/src/services/installPlanning.ts
 function uninstallTargetPaths(installed, config) {
+  if (installed.platform === "opencode") return uniquePaths([
+    installed.installedPath,
+    ...installed.managedConfig?.kind === "opencode-agent" ? [installed.managedConfig.configPath] : []
+  ]);
   return uniquePaths([
     installed.installedPath,
-    installRelativePath(installed.platform, installed.type, installed.id, config.platformPathOverrides),
-    ...installed.managedConfig?.kind === "codex-agent" ? [installed.managedConfig.configPath] : [],
+    installRelativePath(installed.platform, installed.type, installed.id, config.platformPathOverrides, installed.scope),
+    ...installed.managedConfig?.kind === "codex-agent" || installed.managedConfig?.kind === "opencode-agent" ? [installed.managedConfig.configPath] : [],
     offloadRelativePath(installed.platform, installed.type, installed.id)
   ]);
 }
@@ -14034,7 +14476,7 @@ function isInstalledPackage(value) {
   if (record.scope === void 0) {
     record.scope = "workspace";
   }
-  return typeof record.id === "string" && typeof record.type === "string" && typeof record.platform === "string" && platforms.includes(record.platform) && typeof record.scope === "string" && typeof record.version === "string" && typeof record.sourceRepo === "string" && typeof record.sourceBranch === "string" && typeof record.sourcePath === "string" && typeof record.installedPath === "string" && typeof record.installedAt === "string" && (record.sourceId === void 0 || typeof record.sourceId === "string") && (record.qualifiedName === void 0 || typeof record.qualifiedName === "string") && (record.group === void 0 || typeof record.group === "string") && (record.managedConfig === void 0 || isManagedConfigContribution(record.managedConfig)) && (record.managedPayloadPath === void 0 || typeof record.managedPayloadPath === "string") && (record.harnessBundle === void 0 || isHarnessBundle(record.harnessBundle)) && (record.harnessProfile === void 0 || typeof record.harnessProfile === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(record.harnessProfile)) && (record.hotloaded === void 0 || typeof record.hotloaded === "boolean") && (record.hotloadRequestedAt === void 0 || typeof record.hotloadRequestedAt === "string") && (record.offloadRequestedAt === void 0 || typeof record.offloadRequestedAt === "string") && (record.autoUpdate === void 0 || typeof record.autoUpdate === "boolean") && (record.autoUpdateChangedAt === void 0 || typeof record.autoUpdateChangedAt === "string") && (record.sourceRevision === void 0 || typeof record.sourceRevision === "string") && (record.revertedAt === void 0 || typeof record.revertedAt === "string") && (record.revertedFromVersion === void 0 || typeof record.revertedFromVersion === "string") && (record.migrationHistory === void 0 || Array.isArray(record.migrationHistory) && record.migrationHistory.every(isMigrationHistoryEntry));
+  return typeof record.id === "string" && typeof record.type === "string" && typeof record.platform === "string" && platforms.includes(record.platform) && typeof record.scope === "string" && typeof record.version === "string" && typeof record.sourceRepo === "string" && typeof record.sourceBranch === "string" && typeof record.sourcePath === "string" && typeof record.installedPath === "string" && typeof record.installedAt === "string" && (record.sourceId === void 0 || typeof record.sourceId === "string") && (record.qualifiedName === void 0 || typeof record.qualifiedName === "string") && (record.group === void 0 || typeof record.group === "string") && (record.managedConfig === void 0 || isManagedConfigContribution(record.managedConfig)) && (record.openCodeConfigRoot === void 0 || typeof record.openCodeConfigRoot === "string" && /^[0-9a-f]{64}$/.test(record.openCodeConfigRoot)) && (record.managedPayloadPath === void 0 || typeof record.managedPayloadPath === "string") && (record.harnessBundle === void 0 || isHarnessBundle(record.harnessBundle)) && (record.harnessProfile === void 0 || typeof record.harnessProfile === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(record.harnessProfile)) && (record.hotloaded === void 0 || typeof record.hotloaded === "boolean") && (record.hotloadRequestedAt === void 0 || typeof record.hotloadRequestedAt === "string") && (record.offloadRequestedAt === void 0 || typeof record.offloadRequestedAt === "string") && (record.autoUpdate === void 0 || typeof record.autoUpdate === "boolean") && (record.autoUpdateChangedAt === void 0 || typeof record.autoUpdateChangedAt === "string") && (record.sourceRevision === void 0 || typeof record.sourceRevision === "string") && (record.revertedAt === void 0 || typeof record.revertedAt === "string") && (record.revertedFromVersion === void 0 || typeof record.revertedFromVersion === "string") && (record.migrationHistory === void 0 || Array.isArray(record.migrationHistory) && record.migrationHistory.every(isMigrationHistoryEntry));
 }
 function isHarnessBundle(value) {
   return isPlainRecord(value) && typeof value.profile === "string" && typeof value.name === "string" && typeof value.contentSha256 === "string" && /^[0-9a-f]{64}$/.test(value.contentSha256) && (value.presetRoot === void 0 || typeof value.presetRoot === "string" && value.presetRoot.length > 0) && Array.isArray(value.files) && value.files.every((file) => isPlainRecord(file) && typeof file.path === "string" && typeof file.sha256 === "string" && /^[0-9a-f]{64}$/.test(file.sha256));
@@ -14056,6 +14498,9 @@ function isManagedConfigContribution(value) {
   }
   if (value.kind === "hook") {
     return isPlainRecord(value.hooks) && Object.values(value.hooks).every(Array.isArray);
+  }
+  if (value.kind === "opencode-agent") {
+    return typeof value.configPath === "string" && typeof value.entrypoint === "string" && typeof value.contentSha256 === "string" && /^[0-9a-f]{64}$/.test(value.contentSha256);
   }
   if (value.kind === "codex-agent") {
     return typeof value.configPath === "string" && typeof value.contentSha256 === "string" && /^[0-9a-f]{64}$/.test(value.contentSha256);
@@ -14171,16 +14616,19 @@ function mcpConfigRelativePath(platform) {
       return ".copilot/mcp-config.json";
     case "claude":
       return ".claude.json";
+    case "opencode":
+      return ".config/opencode/opencode.json";
     case "deepseek-harness":
       throw new Error("DeepSeek Harness MCP servers are installed through profile bundles.");
   }
 }
 function readMcpHostConfig(pkg, platform, files) {
-  const entrypoint = files.find((file) => file.relativePath === pkg.manifest.entrypoint);
+  const entrypointPath = pkg.manifest.platformEntrypoints?.[platform] ?? pkg.manifest.entrypoint;
+  const entrypoint = files.find((file) => file.relativePath === entrypointPath);
   if (!entrypoint) {
     throw new ValidationError(`MCP package '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
   }
-  return validateMcpEntrypoint(Buffer.from(entrypoint.content).toString("utf8"), pkg.manifest.id, platform, pkg.manifest.entrypoint);
+  return validateMcpEntrypoint(Buffer.from(entrypoint.content).toString("utf8"), pkg.manifest.id, platform, entrypointPath);
 }
 function validateMcpEntrypoint(content, packageId, platform, source) {
   let parsed;
@@ -14193,7 +14641,7 @@ function validateMcpEntrypoint(content, packageId, platform, source) {
     throw new ValidationError(`MCP entrypoint at ${source} must be a JSON object.`);
   }
   const platformConfig = isRecord4(parsed[platform]) ? parsed[platform] : parsed;
-  const servers = platform === "codex" ? platformConfig["mcp_servers"] ?? platformConfig["mcpServers"] : platformConfig["mcpServers"];
+  const servers = platform === "opencode" && isRecord4(platformConfig["mcp"]) ? platformConfig["mcp"]["servers"] : platform === "codex" ? platformConfig["mcp_servers"] ?? platformConfig["mcpServers"] : platformConfig["mcpServers"];
   if (!isRecord4(servers)) {
     if (looksLikeServerConfig(platformConfig)) {
       return { serverName: packageId, serverConfig: normalizeServerConfig(platform, platformConfig) };
@@ -14237,6 +14685,21 @@ function removeJsonMcpServer(existingContent, serverName, expectedServerConfig) 
   const remainingServers = { ...config["mcpServers"] };
   delete remainingServers[serverName];
   return `${JSON.stringify({ ...config, mcpServers: remainingServers }, null, 2)}
+`;
+}
+function editOpenCodeMcpServer(existingContent, serverName, serverConfig, expectedExisting) {
+  const config = parseExistingJsonObject(existingContent, "OpenCode MCP configuration");
+  if (config["mcp"] !== void 0 && !isRecord4(config["mcp"])) throw new ValidationError("OpenCode mcp must be an object.");
+  const mcp = isRecord4(config["mcp"]) ? config["mcp"] : {};
+  if (mcp["servers"] !== void 0 && !isRecord4(mcp["servers"])) throw new ValidationError("OpenCode mcp.servers must be an object.");
+  const servers = isRecord4(mcp["servers"]) ? { ...mcp["servers"] } : {};
+  const existing = servers[serverName];
+  if (existing !== void 0 && (!expectedExisting || !sameJsonValue(existing, expectedExisting))) throw new ValidationError(`OpenCode MCP server '${serverName}' already exists or was changed outside AI Marketplace.`);
+  if (serverConfig === void 0) {
+    if (existing === void 0) return existingContent;
+    delete servers[serverName];
+  } else servers[serverName] = serverConfig;
+  return `${JSON.stringify({ ...config, mcp: { ...mcp, servers } }, null, 2)}
 `;
 }
 function readClaudeHookConfig(content, source) {
@@ -14434,6 +14897,11 @@ function isManagedCodexMcpHeader(header, serverName) {
   return header.length >= 2 && header[0] === "mcp_servers" && header[1] === serverName;
 }
 function normalizeServerConfig(platform, config) {
+  if (platform === "opencode") {
+    if (config["type"] === "local" && Array.isArray(config["command"]) && config["command"].every((item) => typeof item === "string")) return config;
+    if (typeof config["command"] !== "string" || config["args"] !== void 0 && (!Array.isArray(config["args"]) || !config["args"].every((item) => typeof item === "string"))) throw new ValidationError("OpenCode MCP requires a local command and string arguments.");
+    return { type: "local", command: [config["command"], ...config["args"] ?? []], ...config["env"] === void 0 ? {} : { environment: config["env"] } };
+  }
   if (platform !== "codex") {
     return config;
   }
@@ -14444,7 +14912,7 @@ function normalizeServerConfig(platform, config) {
   return normalized;
 }
 function looksLikeServerConfig(value) {
-  return typeof value["command"] === "string" || typeof value["url"] === "string";
+  return typeof value["command"] === "string" || Array.isArray(value["command"]) || typeof value["url"] === "string";
 }
 function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -14464,7 +14932,7 @@ function canonicalize(value) {
 
 // packages/marketplace-core/src/services/harnessBundle.ts
 var import_yaml2 = __toESM(require_dist());
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 function validateHarnessBundle(pkg, files) {
   if (!files.some((file) => file.relativePath === pkg.manifest.entrypoint)) {
     throw new ValidationError(`DeepSeek Harness package '${pkg.manifest.id}' is missing its catalog entrypoint '${pkg.manifest.entrypoint}'.`);
@@ -14545,7 +15013,7 @@ function validateHarnessBundle(pkg, files) {
       throw new ValidationError(`DeepSeek Harness package '${pkg.manifest.id}' has no export for patch plugin '${row.name}'.`);
     }
   }
-  const digest = createHash("sha256");
+  const digest = createHash2("sha256");
   for (const file of [...files].sort((left, right) => left.relativePath.localeCompare(right.relativePath))) {
     digest.update(file.relativePath).update("\0").update(file.content).update("\0");
   }
@@ -14565,6 +15033,9 @@ function isRecord5(value) {
 }
 
 // packages/marketplace-core/src/services/packageInstaller.ts
+var activeOpenCodeTransactions = /* @__PURE__ */ new Set();
+var openCodeJournalPath = ".ai_marketplace/opencode-agent-journal.json";
+var maxOpenCodeJournalBytes = 128 * 1024 * 1024;
 var PackageInstaller = class {
   constructor(storage, config, fetchFiles, mcpScriptRunner, harnessProfileManager) {
     this.storage = storage;
@@ -14579,6 +15050,8 @@ var PackageInstaller = class {
   mcpScriptRunner;
   harnessProfileManager;
   async listInstalled() {
+    await this.recoverOpenCodeAgent("workspace");
+    await this.recoverOpenCodeAgent("global");
     await this.recoverMigration("workspace");
     await this.recoverMigration("global");
     const workspace = await this.stateStore("workspace").read();
@@ -14586,6 +15059,12 @@ var PackageInstaller = class {
     return [...workspace.packages, ...global.packages];
   }
   async install(pkg, platform, scope) {
+    await this.recoverOpenCodeAgent(pkg.manifest.type === "mcp" ? "global" : scope);
+    if (platform === "opencode" && pkg.manifest.type === "agent" && scope !== "cloud") return this.withOpenCodeAgentRollback(scope, pkg.manifest.id, () => this.installInternal(pkg, platform, scope));
+    return this.installInternal(pkg, platform, scope);
+  }
+  async installInternal(pkg, platform, scope) {
+    if (platform === "opencode" && (scope === "cloud" || !["skill", "agent", "mcp"].includes(pkg.manifest.type) || pkg.manifest.type === "mcp" && scope !== "global")) throw new Error("OpenCode supports workspace/global skills and agents, and global MCP packages.");
     if (platform === "deepseek-harness") {
       this.assertHarnessDelivery(pkg, scope);
       if (pkg.manifest.type !== "skill" && pkg.manifest.type !== "rule") return this.installHarnessBundle(pkg);
@@ -14602,14 +15081,20 @@ var PackageInstaller = class {
     if (pkg.manifest.type === "hook" && platform === "claude") {
       return this.installClaudeHook(pkg, scope);
     }
-    const installPath = scope === "cloud" ? cloudInstallPath(platform, pkg.manifest.type, pkg.manifest.id) : installRelativePath(platform, pkg.manifest.type, pkg.manifest.id, this.config.platformPathOverrides);
+    const installPath = scope === "cloud" ? cloudInstallPath(platform, pkg.manifest.type, pkg.manifest.id) : installRelativePath(platform, pkg.manifest.type, pkg.manifest.id, this.config.platformPathOverrides, scope);
     let managedConfig;
     if (scope !== "cloud") {
       await this.assertNoInstallCollision(pkg, platform, scope, installPath);
       const files = filterPackageFilesForPlatform(await this.fetchFiles(pkg), platform);
-      managedConfig = codexAgentContribution(pkg, platform, files, this.config);
+      this.assertEntrypoints(pkg, files);
+      if (platform === "opencode" && pkg.manifest.type === "agent") {
+        managedConfig = await this.openCodeAgentContribution(pkg, scope, installPath, files);
+        await this.assertOpenCodeAgentAvailable(pkg, scope, managedConfig);
+      }
+      managedConfig ??= codexAgentContribution(pkg, platform, files, this.config);
       await this.assertCodexAgentConfigAvailable(pkg, scope, installPath, managedConfig);
       await this.replacePackage(scope, installPath, files, pkg, platform);
+      if (managedConfig?.kind === "opencode-agent") await this.writeOpenCodeAgent(scope, installPath, managedConfig);
     }
     const installed = {
       id: pkg.manifest.id,
@@ -14621,6 +15106,7 @@ var PackageInstaller = class {
       sourceBranch: pkg.source.branch,
       sourcePath: pkg.sourcePath,
       ...sourceMetadata(pkg),
+      ...platform === "opencode" && scope === "global" && this.storage.openCodeConfigRoot ? { openCodeConfigRoot: this.storage.openCodeConfigRoot().identity } : {},
       ...managedConfig === void 0 ? {} : { managedConfig },
       ...platform === "deepseek-harness" && pkg.manifest.type === "rule" ? { harnessProfile: this.config.deepseekHarnessProfile ?? "web" } : {},
       installedPath: installPath,
@@ -14633,6 +15119,12 @@ var PackageInstaller = class {
     return this.install(pkg, platform, scope);
   }
   async updateInstalled(pkg, installed) {
+    await this.recoverOpenCodeAgent(installed.scope);
+    this.assertOpenCodeConfigRoot(installed);
+    if (installed.platform === "opencode" && installed.type === "agent") return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.updateInstalledInternal(pkg, installed));
+    return this.updateInstalledInternal(pkg, installed);
+  }
+  async updateInstalledInternal(pkg, installed) {
     if (installed.harnessBundle) {
       this.assertHarnessBundleSource(pkg, installed);
       return this.installHarnessBundle(pkg, installed);
@@ -14658,6 +15150,12 @@ var PackageInstaller = class {
     return current;
   }
   async revertInstalled(pkg, installed, expectedRevision) {
+    await this.recoverOpenCodeAgent(installed.scope);
+    this.assertOpenCodeConfigRoot(installed);
+    if (installed.platform === "opencode" && installed.type === "agent") return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.revertInstalledInternal(pkg, installed, expectedRevision));
+    return this.revertInstalledInternal(pkg, installed, expectedRevision);
+  }
+  async revertInstalledInternal(pkg, installed, expectedRevision) {
     if (pkg.sourceRevision === void 0 || pkg.sourceRevision !== expectedRevision) {
       throw new Error("Rollback snapshot revision does not match the current manifest previous_version.");
     }
@@ -14688,6 +15186,8 @@ var PackageInstaller = class {
   }
   /** Replaces an explicitly declared predecessor while preserving its target and user metadata. */
   async migrateInstalled(pkg, predecessor) {
+    await this.recoverOpenCodeAgent(predecessor.scope);
+    if (predecessor.platform === "opencode") throw new Error("OpenCode package identity migrations are not supported; uninstall the predecessor before installing the destination.");
     if (!(pkg.manifest.migrations ?? []).some((migration) => matchesMigration(pkg, migration, predecessor))) {
       throw new Error("Destination package does not declare the selected predecessor.");
     }
@@ -14701,6 +15201,7 @@ var PackageInstaller = class {
     if (!isCanonicalInstalledPath(predecessor, this.config)) throw new Error("Installed predecessor uses an unexpected managed path.");
     const files = await this.fetchFiles(pkg);
     assertMcpPackageScripts(pkg, files);
+    this.assertEntrypoints(pkg, files);
     const offloaded = predecessor.installedPath.startsWith(".offload/");
     const targetPath = predecessor.type === "mcp" ? predecessor.installedPath : predecessor.scope === "cloud" ? cloudInstallPath(predecessor.platform, predecessor.type, pkg.manifest.id) : offloaded ? offloadRelativePath(predecessor.platform, predecessor.type, pkg.manifest.id) : installRelativePath(predecessor.platform, predecessor.type, pkg.manifest.id, this.config.platformPathOverrides);
     await this.assertMigrationDestinationAvailable(pkg, predecessor, targetPath);
@@ -14766,13 +15267,16 @@ var PackageInstaller = class {
     } else {
       if (installed.scope !== "cloud") {
         const files = filterPackageFilesForPlatform(await this.fetchFiles(pkg), installed.platform);
+        this.assertEntrypoints(pkg, files);
         if (installed.platform === "deepseek-harness" && (installed.type === "skill" || installed.type === "rule")) {
           this.assertHarnessDocument(pkg, files);
           if (installed.type === "rule") await this.harnessProfileManager?.ensureBridge(installed.harnessProfile ?? "web");
         }
-        const managedConfig = codexAgentContribution(pkg, installed.platform, files, this.config);
+        const managedConfig = installed.platform === "opencode" && installed.type === "agent" ? await this.openCodeAgentContribution(pkg, installed.scope, installRelativePath("opencode", "agent", installed.id, this.config.platformPathOverrides, installed.scope), files) : codexAgentContribution(pkg, installed.platform, files, this.config);
+        if (managedConfig?.kind === "opencode-agent") await this.assertOpenCodeAgentAvailable(pkg, installed.scope, managedConfig, installed);
         await this.assertCodexAgentConfigAvailable(pkg, installed.scope, installed.installedPath, managedConfig, installed);
         await this.replacePackage(installed.scope, installed.installedPath, files, pkg, installed.platform);
+        if (managedConfig?.kind === "opencode-agent" && !isOffloaded(installed)) await this.writeOpenCodeAgent(installed.scope, installed.installedPath, managedConfig);
         updated = {
           ...installed,
           version: pkg.manifest.version,
@@ -14796,6 +15300,13 @@ var PackageInstaller = class {
     return updated;
   }
   async uninstall(installed) {
+    await this.recoverOpenCodeAgent(installed.scope);
+    this.assertOpenCodeConfigRoot(installed);
+    if (installed.platform === "opencode" && installed.type === "agent") return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.uninstallInternal(installed));
+    return this.uninstallInternal(installed);
+  }
+  async uninstallInternal(installed) {
+    if (installed.platform === "opencode" && !isCanonicalInstalledPath(installed, this.config)) throw new Error("OpenCode package has an unexpected managed path.");
     if (installed.harnessBundle) {
       await this.uninstallHarnessBundle(installed);
       return;
@@ -14809,6 +15320,7 @@ var PackageInstaller = class {
       return;
     }
     if (installed.scope !== "cloud") {
+      await this.assertOpenCodeAgentUnmodified(installed);
       await this.assertManagedCodexAgentConfigUnmodified(installed);
       for (const path2 of uninstallTargetPaths(installed, this.config)) {
         await this.deleteRelativeDirectory(installed.scope, path2);
@@ -14817,6 +15329,13 @@ var PackageInstaller = class {
     await this.stateStore(installed.scope).remove(installed.id, installed.platform, installed.scope, installed.sourceId);
   }
   async offload(installed) {
+    await this.recoverOpenCodeAgent(installed.scope);
+    this.assertOpenCodeConfigRoot(installed);
+    if (installed.platform === "opencode" && installed.type === "agent") return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.offloadInternal(installed));
+    return this.offloadInternal(installed);
+  }
+  async offloadInternal(installed) {
+    if (installed.platform === "opencode" && !isCanonicalInstalledPath(installed, this.config)) throw new Error("OpenCode package has an unexpected managed path.");
     if (installed.harnessBundle) return this.offloadHarnessBundle(installed);
     if (installed.scope === "cloud") {
       throw new Error("Cloud packages cannot be offloaded.");
@@ -14828,11 +15347,13 @@ var PackageInstaller = class {
       await this.removeClaudeHookContribution(installed);
     }
     await this.assertManagedCodexAgentConfigUnmodified(installed);
+    await this.assertOpenCodeAgentUnmodified(installed);
     const offloadPath = offloadRelativePath(installed.platform, installed.type, installed.id);
     await this.moveDirectory(installed.scope, installed.installedPath, offloadPath);
     if (installed.managedConfig?.kind === "codex-agent") {
       await this.deleteRelativeDirectory(installed.scope, installed.managedConfig.configPath);
     }
+    if (installed.managedConfig?.kind === "opencode-agent") await this.deleteRelativeDirectory(installed.scope, installed.managedConfig.configPath);
     const moved = {
       ...installed,
       installedPath: offloadPath,
@@ -14843,6 +15364,13 @@ var PackageInstaller = class {
     return moved;
   }
   async hotload(installed) {
+    await this.recoverOpenCodeAgent(installed.scope);
+    this.assertOpenCodeConfigRoot(installed);
+    if (installed.platform === "opencode" && installed.type === "agent") return this.withOpenCodeAgentRollback(installed.scope, installed.id, () => this.hotloadInternal(installed));
+    return this.hotloadInternal(installed);
+  }
+  async hotloadInternal(installed) {
+    if (installed.platform === "opencode" && !isCanonicalInstalledPath(installed, this.config)) throw new Error("OpenCode package has an unexpected managed path.");
     if (installed.harnessBundle) return this.hotloadHarnessBundle(installed);
     if (installed.scope === "cloud") {
       throw new Error("Cloud packages cannot be hotloaded.");
@@ -14858,7 +15386,8 @@ var PackageInstaller = class {
       await this.restoreClaudeHookContribution(installed);
     }
     await this.assertManagedCodexAgentConfigUnmodified(installed);
-    const activePath = installRelativePath(installed.platform, installed.type, installed.id, this.config.platformPathOverrides);
+    const activePath = installRelativePath(installed.platform, installed.type, installed.id, this.config.platformPathOverrides, installed.scope);
+    if (installed.managedConfig?.kind === "opencode-agent" && await this.storage.exists(installed.scope, installed.managedConfig.configPath)) throw new Error("OpenCode agent discovery file already exists.");
     if (installed.managedConfig?.kind === "codex-agent" && await this.storage.exists(installed.scope, installed.managedConfig.configPath)) {
       throw new Error(`Codex agent config '${installed.managedConfig.configPath}' already exists while the package is offloaded.`);
     }
@@ -14866,6 +15395,7 @@ var PackageInstaller = class {
     if (installed.managedConfig?.kind === "codex-agent") {
       await this.materializeCodexAgentConfig(installed.scope, activePath, installed.id, installed.managedConfig);
     }
+    if (installed.managedConfig?.kind === "opencode-agent") await this.writeOpenCodeAgent(installed.scope, activePath, installed.managedConfig);
     const moved = {
       ...installed,
       installedPath: activePath,
@@ -15182,13 +15712,19 @@ var PackageInstaller = class {
     await manager.removePresetRoot(profile, bundlePath, presetRoot);
   }
   async installMcp(pkg, platform, action, installedAt = (/* @__PURE__ */ new Date()).toISOString(), previous, persistState = true, transform = (installed) => installed) {
+    if (platform === "opencode") {
+      const owner = previous ?? (await this.listInstalled()).find((item) => item.platform === platform && item.type === "mcp" && item.scope === "global" && item.id === pkg.manifest.id && item.sourceId === pkg.source.id);
+      if (owner) this.assertOpenCodeConfigRoot(owner);
+    }
     await this.assertNoMcpCollision(pkg, platform, previous);
     const files = await this.fetchFiles(pkg);
     assertMcpPackageScripts(pkg, files);
+    this.assertEntrypoints(pkg, files);
     const hostConfig = readMcpHostConfig(pkg, platform, files);
     const installedPath = mcpConfigRelativePath(platform);
+    if (platform === "opencode" && await this.storage.exists("global", ".config/opencode/opencode.jsonc")) throw new Error("OpenCode JSONC configuration exists; MCP configuration changes are not supported for JSONC.");
     const existingContent = await this.readOptionalText("global", installedPath);
-    const nextContent = platform === "codex" ? upsertCodexMcpServer(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig(previous)?.serverConfig) : upsertJsonMcpServer(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig(previous)?.serverConfig);
+    const nextContent = platform === "opencode" ? editOpenCodeMcpServer(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig(previous)?.serverConfig) : platform === "codex" ? upsertCodexMcpServer(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig(previous)?.serverConfig) : upsertJsonMcpServer(existingContent, hostConfig.serverName, hostConfig.serverConfig, managedMcpConfig(previous)?.serverConfig);
     const preparedPayload = await this.prepareMcpPayload(pkg, platform, files, action, previous?.managedPayloadPath);
     let configWritten = false;
     try {
@@ -15204,6 +15740,7 @@ var PackageInstaller = class {
         sourceBranch: pkg.source.branch,
         sourcePath: pkg.sourcePath,
         ...sourceMetadata(pkg),
+        ...platform === "opencode" && this.storage.openCodeConfigRoot ? { openCodeConfigRoot: this.storage.openCodeConfigRoot().identity } : {},
         managedConfig: { kind: "mcp", serverName: hostConfig.serverName, serverConfig: hostConfig.serverConfig },
         managedPayloadPath: preparedPayload.path,
         installedPath,
@@ -15231,14 +15768,15 @@ var PackageInstaller = class {
       await this.stateStore(installed.scope).remove(installed.id, installed.platform, installed.scope, installed.sourceId);
       return;
     }
+    if (installed.platform === "opencode" && await this.storage.exists("global", ".config/opencode/opencode.jsonc")) throw new Error("OpenCode JSONC configuration exists; MCP configuration changes are not supported for JSONC.");
+    const existingContent = await this.readOptionalText("global", configPath2);
+    const nextContent = installed.platform === "opencode" ? editOpenCodeMcpServer(existingContent, installed.id, void 0, managedMcpConfig(installed)?.serverConfig) : installed.platform === "codex" ? removeCodexMcpServer(existingContent, installed.id) : removeJsonMcpServer(existingContent, installed.id, managedMcpConfig(installed)?.serverConfig);
     if (installed.managedPayloadPath) {
       if (!installed.sourceId || installed.managedPayloadPath !== mcpPayloadRelativePath(installed.platform, installed.sourceId, installed.id)) {
         throw new Error(`MCP package '${installed.id}' has an unexpected managed payload path and will not execute it.`);
       }
       await this.runMcpScript(installed.managedPayloadPath, mcpUninstallScript, "uninstall", installed.platform);
     }
-    const existingContent = await this.readOptionalText("global", configPath2);
-    const nextContent = installed.platform === "codex" ? removeCodexMcpServer(existingContent, installed.id) : removeJsonMcpServer(existingContent, installed.id, managedMcpConfig(installed)?.serverConfig);
     if (nextContent !== void 0 && nextContent !== existingContent) {
       await this.writeText("global", configPath2, nextContent);
     }
@@ -15294,7 +15832,8 @@ var PackageInstaller = class {
   }
   async installClaudeHook(pkg, scope, installedAt = (/* @__PURE__ */ new Date()).toISOString(), previous, persistState = true) {
     const files = await this.fetchFiles(pkg);
-    const entrypoint = files.find((file) => file.relativePath === pkg.manifest.entrypoint);
+    this.assertEntrypoints(pkg, files);
+    const entrypoint = files.find((file) => file.relativePath === (pkg.manifest.platformEntrypoints?.claude ?? pkg.manifest.entrypoint));
     if (!entrypoint) {
       throw new Error(`Claude hook '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
     }
@@ -15331,7 +15870,8 @@ var PackageInstaller = class {
   }
   async updateOffloadedClaudeHook(pkg, installed) {
     const files = await this.fetchFiles(pkg);
-    const entrypoint = files.find((file) => file.relativePath === pkg.manifest.entrypoint);
+    this.assertEntrypoints(pkg, files);
+    const entrypoint = files.find((file) => file.relativePath === (pkg.manifest.platformEntrypoints?.claude ?? pkg.manifest.entrypoint));
     if (!entrypoint) {
       throw new Error(`Claude hook '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
     }
@@ -15377,7 +15917,7 @@ var PackageInstaller = class {
     const payloadFiles = files.filter((file) => !isRootManifestFile(file.relativePath));
     const codexAgent = codexAgentContribution(pkg, platform, files, this.config);
     if (codexAgent) {
-      const entrypoint2 = payloadFiles.find((file) => file.relativePath === pkg.manifest.entrypoint);
+      const entrypoint2 = payloadFiles.find((file) => file.relativePath === (pkg.manifest.platformEntrypoints?.[platform] ?? pkg.manifest.entrypoint));
       await this.replaceDirectory(scope, installPath, payloadFiles);
       const activePath = installRelativePath(platform, pkg.manifest.type, pkg.manifest.id, this.config.platformPathOverrides);
       if (installPath === activePath) await this.storage.writeFileAtomic(scope, codexAgent.configPath, entrypoint2.content);
@@ -15387,7 +15927,7 @@ var PackageInstaller = class {
       await this.replaceDirectory(scope, installPath, payloadFiles);
       return;
     }
-    const entrypoint = payloadFiles.find((file) => file.relativePath === pkg.manifest.entrypoint);
+    const entrypoint = payloadFiles.find((file) => file.relativePath === (pkg.manifest.platformEntrypoints?.[platform] ?? pkg.manifest.entrypoint));
     if (!entrypoint) {
       throw new Error(`Claude package '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
     }
@@ -15396,6 +15936,165 @@ var PackageInstaller = class {
     }
     await this.deleteRelativeDirectory(scope, installPath);
     await this.storage.writeFile(scope, installPath, entrypoint.content);
+  }
+  assertEntrypoints(pkg, files) {
+    for (const path2 of [pkg.manifest.entrypoint, ...Object.values(pkg.manifest.platformEntrypoints ?? {})]) {
+      if (!files.some((file) => file.relativePath === path2)) throw new Error(`Package '${pkg.manifest.id}' is missing entrypoint '${path2}'.`);
+    }
+  }
+  assertOpenCodeConfigRoot(installed) {
+    if (installed.platform !== "opencode" || installed.scope !== "global") return;
+    const root = this.storage.openCodeConfigRoot?.();
+    if (!root) {
+      if (installed.openCodeConfigRoot) throw new Error("This host cannot verify the OpenCode configuration root.");
+      return;
+    }
+    if (installed.openCodeConfigRoot ? installed.openCodeConfigRoot !== root.identity : !root.isDefault) throw new Error("OpenCode configuration directory changed since installation. Restore the original environment before modifying this package.");
+  }
+  /** Restore the owned payload, discovery file, and state if an agent operation fails. */
+  async withOpenCodeAgentRollback(scope, id, action) {
+    if (scope === "cloud" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) throw new Error("Invalid OpenCode agent installation identity.");
+    if (!this.storage.listFiles) throw new Error("This host cannot safely snapshot OpenCode agent files.");
+    await this.recoverOpenCodeAgent(scope, false);
+    const active = installRelativePath("opencode", "agent", id, this.config.platformPathOverrides, scope);
+    const offloaded = offloadRelativePath("opencode", "agent", id);
+    const configPath2 = safeJoinRelative(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${id}.md`);
+    const owners = (await this.stateStore(scope).read()).packages.filter((item) => item.platform === "opencode" && item.type === "agent" && item.scope === scope && item.id === id);
+    for (const owner of owners) {
+      this.assertOpenCodeConfigRoot(owner);
+      await this.assertOpenCodeAgentUnmodified(owner);
+    }
+    for (const target of [active, offloaded]) {
+      if (await this.storage.exists(scope, target) && !owners.some((owner) => owner.installedPath === target)) throw new Error(`OpenCode package path '${target}' exists without matching marketplace ownership.`);
+    }
+    if (await this.storage.exists(scope, configPath2) && !owners.some((owner) => owner.managedConfig?.kind === "opencode-agent" && owner.managedConfig.configPath === configPath2)) throw new Error(`OpenCode agent '${configPath2}' exists without matching marketplace ownership.`);
+    const directories = await Promise.all([active, offloaded].map(async (path2) => ({ path: path2, files: await this.snapshotDirectory(scope, path2) })));
+    const files = await Promise.all([configPath2, stateRelativePath()].map(async (path2) => ({ path: path2, content: await this.storage.readFile(scope, path2) })));
+    const transactionId = randomUUID();
+    const journal = { version: 1, transactionId, ownerPid: process.pid, id, scope, active, rootIdentity: scope === "global" ? this.storage.openCodeConfigRoot?.().identity ?? null : null, directories: directories.map((item) => ({ path: item.path, files: item.files?.map((file) => ({ path: file.relativePath, content: Buffer.from(file.content).toString("base64"), sha256: sha256(file.content) })) ?? null })), files: files.map((item) => ({ path: item.path, content: item.content === void 0 ? null : Buffer.from(item.content).toString("base64"), sha256: item.content === void 0 ? null : sha256(item.content) })) };
+    const encodedJournal = Buffer.from(JSON.stringify(journal), "utf8");
+    if (encodedJournal.byteLength > maxOpenCodeJournalBytes) throw new Error("OpenCode agent snapshot is too large for safe recovery.");
+    activeOpenCodeTransactions.add(transactionId);
+    try {
+      await this.storage.writeFileAtomic(scope, openCodeJournalPath, encodedJournal);
+    } catch (error) {
+      activeOpenCodeTransactions.delete(transactionId);
+      throw error;
+    }
+    let completed = false;
+    let result;
+    try {
+      result = await action();
+      completed = true;
+      await this.storage.remove(scope, openCodeJournalPath);
+      return result;
+    } catch (error) {
+      if (completed && !await this.storage.exists(scope, openCodeJournalPath)) return result;
+      try {
+        await this.restoreOpenCodeSnapshots(scope, directories, files);
+        await this.storage.remove(scope, openCodeJournalPath);
+      } catch (failure) {
+        throw new AggregateError([error, failure], "OpenCode agent operation failed and rollback was incomplete; recovery will retry.", { cause: error });
+      }
+      throw error;
+    } finally {
+      activeOpenCodeTransactions.delete(transactionId);
+    }
+  }
+  async restoreOpenCodeSnapshots(scope, directories, files) {
+    for (const snapshot of directories) {
+      const current = await this.snapshotDirectory(scope, snapshot.path);
+      if (!samePackageFiles(current, snapshot.files)) {
+        if (snapshot.files === void 0) await this.storage.remove(scope, snapshot.path);
+        else await this.storage.replaceDirectory(scope, snapshot.path, snapshot.files);
+      }
+    }
+    for (const snapshot of files) {
+      const current = await this.storage.readFile(scope, snapshot.path);
+      if (!sameOptionalBytes(current, snapshot.content)) {
+        if (snapshot.content === void 0) await this.storage.remove(scope, snapshot.path);
+        else await this.storage.writeFileAtomic(scope, snapshot.path, snapshot.content);
+      }
+    }
+  }
+  async recoverOpenCodeAgent(scope, allowActive = true, locked = false) {
+    if (scope === "cloud") return;
+    const content = await this.storage.readFile(scope, openCodeJournalPath);
+    if (!content) return;
+    if (content.byteLength > maxOpenCodeJournalBytes) throw new Error("OpenCode agent recovery journal exceeds the safe size limit.");
+    const value = JSON.parse(Buffer.from(content).toString("utf8"));
+    if (!isRecord6(value) || value.version !== 1 || typeof value.transactionId !== "string" || !/^[0-9a-f-]{36}$/.test(value.transactionId) || typeof value.ownerPid !== "number" || !Number.isSafeInteger(value.ownerPid) || value.ownerPid <= 0 || value.scope !== scope || typeof value.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(value.id)) throw new Error("Invalid OpenCode agent recovery journal.");
+    if (activeOpenCodeTransactions.has(value.transactionId)) {
+      if (!allowActive) throw new Error("An OpenCode agent operation is already running.");
+      return;
+    }
+    if (!locked && this.storage.withRecoveryLock) return this.storage.withRecoveryLock(scope, () => this.recoverOpenCodeAgent(scope, allowActive, true));
+    if (value.ownerPid !== process.pid && isProcessAlive(value.ownerPid)) throw new Error("An OpenCode agent operation is still running; recovery cannot start.");
+    if (value.rootIdentity !== (scope === "global" ? this.storage.openCodeConfigRoot?.().identity ?? null : null)) throw new Error("OpenCode configuration directory changed during an interrupted operation; restore the original environment to recover it.");
+    const active = installRelativePath("opencode", "agent", value.id, this.config.platformPathOverrides, scope);
+    const expectedDirectories = [active, offloadRelativePath("opencode", "agent", value.id)];
+    const expectedFiles = [safeJoinRelative(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${value.id}.md`), stateRelativePath()];
+    if (value.active !== active || !Array.isArray(value.directories) || value.directories.length !== 2 || !Array.isArray(value.files) || value.files.length !== 2) throw new Error("Invalid OpenCode agent recovery journal paths.");
+    const directories = value.directories.map((item, index) => {
+      if (!isRecord6(item) || item.path !== expectedDirectories[index] || item.files !== null && !Array.isArray(item.files)) throw new Error("Invalid OpenCode agent recovery directory.");
+      const files2 = item.files === null ? void 0 : item.files.map((file) => {
+        if (!isRecord6(file) || typeof file.path !== "string" || safeJoinRelative(file.path) !== file.path) throw new Error("Unsafe OpenCode agent recovery file.");
+        return { relativePath: file.path, content: decodeJournalBytes(file.content, file.sha256) };
+      });
+      if (files2 && new Set(files2.map((file) => file.relativePath)).size !== files2.length) throw new Error("Duplicate OpenCode agent recovery file.");
+      return { path: expectedDirectories[index], files: files2 };
+    });
+    const files = value.files.map((item, index) => {
+      if (!isRecord6(item) || item.path !== expectedFiles[index]) throw new Error("Invalid OpenCode agent recovery file path.");
+      return { path: expectedFiles[index], content: item.content === null && item.sha256 === null ? void 0 : decodeJournalBytes(item.content, item.sha256) };
+    });
+    await this.restoreOpenCodeSnapshots(scope, directories, files);
+    await this.storage.remove(scope, openCodeJournalPath);
+  }
+  async snapshotDirectory(scope, path2) {
+    if (!await this.storage.exists(scope, path2)) return void 0;
+    if (!this.storage.listFiles) throw new Error("This host cannot safely snapshot OpenCode agent files.");
+    const names = await this.storage.listFiles(scope, path2);
+    return Promise.all([...names].sort().map(async (name2) => {
+      const content = await this.storage.readFile(scope, safeJoinRelative(path2, name2));
+      if (content === void 0) throw new Error(`OpenCode agent file '${name2}' disappeared while taking a snapshot.`);
+      return { relativePath: safeJoinRelative(name2), content };
+    }));
+  }
+  async openCodeAgentContribution(pkg, scope, activePath, files) {
+    const entrypoint = pkg.manifest.platformEntrypoints?.opencode ?? pkg.manifest.entrypoint;
+    if (!entrypoint.endsWith(".md")) throw new Error("OpenCode agent entrypoint must be Markdown.");
+    const file = files.find((item) => item.relativePath === entrypoint);
+    if (!file || !this.storage.resolveLocalPath) throw new Error("OpenCode agent requires its entrypoint and a local filesystem path.");
+    const root = await this.storage.resolveLocalPath(scope, activePath);
+    const content = Buffer.from(Buffer.from(file.content).toString("utf8").replaceAll("{{packageRoot}}", root.replaceAll("\\", "/")), "utf8");
+    const configPath2 = safeJoinRelative(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${pkg.manifest.id}.md`);
+    return { kind: "opencode-agent", configPath: configPath2, entrypoint, contentSha256: sha256(content) };
+  }
+  async assertOpenCodeAgentAvailable(pkg, scope, contribution, knownOwner) {
+    if (!await this.storage.exists(scope, contribution.configPath)) return;
+    if (knownOwner && isOffloaded(knownOwner)) throw new Error(`OpenCode agent '${contribution.configPath}' already exists while the package is offloaded.`);
+    const owner = knownOwner ?? (await this.listInstalled()).find((item) => item.platform === "opencode" && item.scope === scope && item.sourceId === pkg.source.id && (item.qualifiedName ?? item.id) === pkg.manifest.qualifiedName);
+    if (owner?.managedConfig?.kind !== "opencode-agent" || owner.managedConfig.configPath !== contribution.configPath) throw new Error(`OpenCode agent '${contribution.configPath}' already exists without matching ownership.`);
+    await this.assertOpenCodeAgentUnmodified(owner);
+  }
+  async assertOpenCodeAgentUnmodified(installed) {
+    const managed = installed.managedConfig;
+    if (managed?.kind !== "opencode-agent") return;
+    const expected = safeJoinRelative(installed.scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${installed.id}.md`);
+    if (installed.platform !== "opencode" || installed.type !== "agent" || managed.configPath !== expected) throw new Error("Invalid OpenCode agent ownership metadata.");
+    const content = await this.storage.readFile(installed.scope, expected);
+    if (content && isOffloaded(installed)) throw new Error(`OpenCode agent '${expected}' exists while the package is offloaded.`);
+    if (content && sha256(content) !== managed.contentSha256) throw new Error(`OpenCode agent '${expected}' was modified outside AI Marketplace.`);
+  }
+  async writeOpenCodeAgent(scope, activePath, managed) {
+    if (!this.storage.resolveLocalPath) throw new Error("OpenCode agents require a local filesystem path.");
+    const file = await this.storage.readFile(scope, safeJoinRelative(activePath, managed.entrypoint));
+    if (!file) throw new Error("OpenCode agent entrypoint is missing.");
+    const root = await this.storage.resolveLocalPath(scope, activePath);
+    const content = Buffer.from(Buffer.from(file).toString("utf8").replaceAll("{{packageRoot}}", root.replaceAll("\\", "/")), "utf8");
+    if (sha256(content) !== managed.contentSha256) throw new Error("OpenCode agent entrypoint does not match its ownership metadata.");
+    await this.storage.writeFileAtomic(scope, managed.configPath, content);
   }
   async assertCodexAgentConfigAvailable(pkg, scope, installPath, contribution, knownOwner) {
     if (contribution?.kind !== "codex-agent" || !await this.storage.exists(scope, contribution.configPath)) return;
@@ -15428,11 +16127,19 @@ var PackageInstaller = class {
     await this.storage.writeFileAtomic(scope, managed.configPath, content);
   }
   async assertNoInstallCollision(pkg, platform, scope, installPath) {
-    const collision = (await this.listInstalled()).find(
+    const installed = await this.listInstalled();
+    if (platform === "opencode" && scope === "global") {
+      for (const item of installed.filter((entry) => entry.platform === platform && entry.scope === scope && entry.id === pkg.manifest.id && entry.sourceId === pkg.source.id)) this.assertOpenCodeConfigRoot(item);
+    }
+    if (platform === "opencode" && installed.some((item) => item.platform === platform && item.scope === scope && item.sourceId === pkg.source.id && (item.qualifiedName ?? item.id) === pkg.manifest.qualifiedName && isOffloaded(item))) throw new Error("OpenCode package is offloaded; hotload it before installing again.");
+    const collision = installed.find(
       (item) => item.platform === platform && item.scope === scope && item.installedPath === installPath && (item.sourceId !== pkg.source.id || (item.qualifiedName ?? item.id) !== pkg.manifest.qualifiedName)
     );
     if (collision) {
       throw new Error(`Install path '${installPath}' is already managed by '${collision.qualifiedName ?? collision.id}' from another source.`);
+    }
+    if (platform === "opencode" && await this.storage.exists(scope, installPath) && !installed.some((item) => item.platform === platform && item.scope === scope && item.installedPath === installPath && item.sourceId === pkg.source.id && (item.qualifiedName ?? item.id) === pkg.manifest.qualifiedName)) {
+      throw new Error(`OpenCode package path '${installPath}' exists without matching marketplace ownership.`);
     }
   }
   async assertMigrationDestinationAvailable(pkg, predecessor, destination) {
@@ -15574,7 +16281,7 @@ function isClaudeFlatFilePackage(pkg) {
 function codexAgentContribution(pkg, platform, files, config) {
   if (platform !== "codex" || pkg.manifest.type !== "agent") return void 0;
   const expectedEntrypoint = `${pkg.manifest.id}.toml`;
-  if (pkg.manifest.entrypoint !== expectedEntrypoint) {
+  if ((pkg.manifest.platformEntrypoints?.[platform] ?? pkg.manifest.entrypoint) !== expectedEntrypoint) {
     throw new Error(`Codex agent '${pkg.manifest.id}' entrypoint must be '${expectedEntrypoint}'.`);
   }
   const entrypoint = files.find((file) => file.relativePath === expectedEntrypoint);
@@ -15585,8 +16292,29 @@ function codexAgentContribution(pkg, platform, files, config) {
     contentSha256: sha256(entrypoint.content)
   };
 }
+function sameOptionalBytes(left, right) {
+  return left === void 0 || right === void 0 ? left === right : Buffer.from(left).equals(Buffer.from(right));
+}
+function decodeJournalBytes(content, hash) {
+  if (typeof content !== "string" || typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash) || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(content)) throw new Error("Invalid OpenCode agent recovery content.");
+  const bytes = Buffer.from(content, "base64");
+  if (sha256(bytes) !== hash) throw new Error("OpenCode agent recovery content hash mismatch.");
+  return bytes;
+}
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return !(error && typeof error === "object" && "code" in error && error.code === "ESRCH");
+  }
+}
+function samePackageFiles(left, right) {
+  if (!left || !right) return left === right;
+  return left.length === right.length && left.every((file, index) => file.relativePath === right[index].relativePath && sameOptionalBytes(file.content, right[index].content));
+}
 function sha256(content) {
-  return createHash2("sha256").update(content).digest("hex");
+  return createHash3("sha256").update(content).digest("hex");
 }
 function isOffloaded(installed) {
   return installed.installedPath === offloadRelativePath(installed.platform, installed.type, installed.id);
@@ -15604,7 +16332,7 @@ function isCanonicalInstalledPath(installed, config) {
   if (installed.scope !== "workspace" && installed.scope !== "global") {
     return false;
   }
-  return installed.installedPath === installRelativePath(installed.platform, installed.type, installed.id, config.platformPathOverrides) || isOffloaded(installed);
+  return installed.installedPath === installRelativePath(installed.platform, installed.type, installed.id, config.platformPathOverrides, installed.scope) || isOffloaded(installed);
 }
 function managedMcpConfig(installed) {
   return installed?.managedConfig?.kind === "mcp" ? installed.managedConfig : void 0;
@@ -15806,6 +16534,7 @@ function installOptionsForPackage(pkg, installed, defaultPlatform) {
 }
 function supportsPlatformScope(pkg, platform, scope) {
   if (!pkg.manifest.platforms.includes(platform) || !pkg.manifest.delivery.includes(scope)) return false;
+  if (platform === "opencode") return scope !== "cloud" && (pkg.manifest.type === "skill" || pkg.manifest.type === "agent" || pkg.manifest.type === "mcp" && scope === "global");
   if (platform !== "deepseek-harness") return true;
   return scope === "global" || scope === "workspace" && (pkg.manifest.type === "skill" || pkg.manifest.type === "rule");
 }
@@ -15817,7 +16546,7 @@ function installOptionsForMcpPackage(pkg, installed, defaultPlatform) {
   return platform ? [{ action: "installGlobal", scope: "global", platform, label: `Configure for ${platformLabel(platform)} in user directory` }] : [];
 }
 function mcpInstallPlatformCandidates(pkg, installed, defaultPlatform) {
-  return orderPlatforms(pkg.manifest.platforms, defaultPlatform).filter((platform) => !isInstalled(installed, platform, "global"));
+  return orderPlatforms(pkg.manifest.platforms, defaultPlatform).filter((platform) => supportsPlatformScope(pkg, platform, "global")).filter((platform) => !isInstalled(installed, platform, "global"));
 }
 function isInstalled(installed, platform, scope) {
   return installed.some((item) => item.platform === platform && item.scope === scope);
@@ -15850,6 +16579,8 @@ function platformLabel(platform) {
       return "Claude";
     case "deepseek-harness":
       return "DeepSeek Harness";
+    case "opencode":
+      return "OpenCode";
   }
 }
 
@@ -15866,7 +16597,8 @@ async function discoverInstalledPackages(options) {
       if (packageType === "mcp") {
         continue;
       }
-      await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, installRootRelativePath(platform, packageType, options.config.platformPathOverrides), true);
+      const root = platform === "opencode" && packageType === "skill" && options.scope === "global" ? ".config/opencode/skills" : installRootRelativePath(platform, packageType, options.config.platformPathOverrides);
+      await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, root, true);
       await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, offloadRootRelativePath(platform, packageType), false);
     }
   }
@@ -15941,6 +16673,7 @@ async function discoverPackage(options, discovered, seen, diagnostics, platform,
       sourceId: catalogPackage.source.id,
       qualifiedName: manifest.qualifiedName,
       group: manifest.group,
+      ...platform === "opencode" && options.scope === "global" && options.openCodeConfigRoot ? { openCodeConfigRoot: options.openCodeConfigRoot } : {},
       installedPath: packageRoot,
       installedAt: options.now(),
       hotloaded
@@ -15977,7 +16710,8 @@ function autoInstallGroupPlans(catalog, installed, groups, defaultPlatform) {
     if (!enabled.has(pkg.manifest.group) || !pkg.manifest.delivery.includes("global")) return [];
     const identity = packageIdentity(pkg);
     if (installed.some((item) => installedIdentity(item) === identity || item.sourceId === void 0 && item.id === pkg.manifest.id)) return [];
-    const platform = pkg.manifest.platforms.includes(defaultPlatform) ? defaultPlatform : pkg.manifest.platforms[0];
+    const eligible = pkg.manifest.platforms.filter((candidate) => supportsPlatformScope(pkg, candidate, "global"));
+    const platform = eligible.includes(defaultPlatform) ? defaultPlatform : eligible[0];
     return platform ? [{ pkg, platform }] : [];
   });
 }
@@ -15989,7 +16723,7 @@ function normalizeGroupList(groups) {
 function defaultPackageInstallPlans(packages, installed, defaultPlatform, config) {
   return packages.filter(isDefaultPackage).filter((pkg) => config === void 0 || (config.repositories ?? []).some(
     (source) => source.id === pkg.source.id && source.allowDefaultPackages
-  )).filter((pkg) => pkg.manifest.delivery.includes("global")).filter((pkg) => !installed.some(
+  )).filter((pkg) => pkg.manifest.delivery.includes("global")).filter((pkg) => pkg.manifest.platforms.some((platform) => supportsPlatformScope(pkg, platform, "global"))).filter((pkg) => !installed.some(
     (item) => installedIdentity(item) === packageIdentity(pkg) || item.sourceId === void 0 && item.id === pkg.manifest.id
   )).map((pkg) => ({
     pkg,
@@ -16000,7 +16734,7 @@ function isDefaultPackage(pkg) {
   return pkg.manifest.defaultInstall === true || pkg.manifest.defaultInstall === void 0 && pkg.manifest.tags.some((tag) => tag.trim().toLowerCase() === "default");
 }
 function preferredPlatform(pkg, defaultPlatform) {
-  return orderedPlatforms(pkg.manifest.platforms, defaultPlatform)[0];
+  return orderedPlatforms(pkg.manifest.platforms.filter((platform) => supportsPlatformScope(pkg, platform, "global")), defaultPlatform)[0];
 }
 function orderedPlatforms(availablePlatforms, defaultPlatform) {
   return [...availablePlatforms].sort((left, right) => {
@@ -16294,14 +17028,14 @@ function sameValue(left, right) {
 }
 
 // packages/marketplace-node-cli/src/cli.ts
-var import_core3 = __toESM(require_out(), 1);
+var import_core4 = __toESM(require_out(), 1);
 import { homedir } from "node:os";
-import { createHash as createHash3 } from "node:crypto";
-import { isAbsolute as isAbsolute2, resolve as resolve3 } from "node:path";
+import { createHash as createHash4 } from "node:crypto";
+import { isAbsolute as isAbsolute3, resolve as resolve4 } from "node:path";
 
 // packages/marketplace-node-cli/src/config.ts
 var import_core = __toESM(require_out(), 1);
-import { resolve } from "node:path";
+import { resolve as resolve2 } from "node:path";
 var defaultPackageFolders = {
   skill: "Skills/",
   command: "Commands/",
@@ -16444,19 +17178,48 @@ function message3(error) {
 }
 
 // packages/marketplace-node-cli/src/nodeStorage.ts
+var import_core2 = __toESM(require_out(), 1);
 import { constants } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { access, lstat, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve as resolve2, sep } from "node:path";
+import { access, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute as isAbsolute2, parse, relative, resolve as resolve3, sep } from "node:path";
 var SecurityError = class extends Error {
 };
 var NodeMarketplaceStorage = class {
-  constructor(workspaceRoot, globalRoot) {
+  constructor(workspaceRoot, globalRoot, environment = process.env) {
     this.workspaceRoot = workspaceRoot;
     this.globalRoot = globalRoot;
+    this.opencodeRoot = (0, import_core2.resolveOpenCodeConfigRoot)(globalRoot, environment);
   }
   workspaceRoot;
   globalRoot;
+  withRecoveryLock(scope, action) {
+    return withOperationLock(this, [scope], action);
+  }
+  opencodeRoot;
+  openCodeConfigRoot() {
+    return this.opencodeRoot;
+  }
+  async listFiles(scope, relativePath) {
+    const root = await this.safeTarget(scope, relativePath, false);
+    const result = [];
+    const walk = async (directory, prefix) => {
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        const path2 = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const absolute = await this.safeTarget(scope, `${relativePath}/${path2}`, false);
+        if (entry.isSymbolicLink()) throw new SecurityError("Marketplace payload contains a symbolic link.");
+        if (entry.isDirectory()) await walk(absolute, path2);
+        else if (entry.isFile()) result.push(path2);
+        else throw new SecurityError("Marketplace payload contains an unsupported filesystem entry.");
+      }
+    };
+    await walk(root, "");
+    return result.sort();
+  }
+  async resolveLocalPath(scope, relativePath) {
+    return this.safeTarget(scope, relativePath, true);
+  }
   atomicWriteQueues = /* @__PURE__ */ new Map();
   async validateRoots() {
     await this.validateRoot(this.workspaceRoot, "workspace");
@@ -16538,7 +17301,30 @@ var NodeMarketplaceStorage = class {
     const to = await this.safeTarget(scope, toRelativePath, true);
     if (await exists(to)) throw new SecurityError(`Move destination already exists: ${toRelativePath}`);
     await mkdir(dirname(to), { recursive: true });
-    await rename(from, to);
+    try {
+      await rename(from, to);
+    } catch (error) {
+      if (!isCode(error, "EXDEV")) throw error;
+      const entries = await this.listFiles(scope, fromRelativePath);
+      const files = await Promise.all(entries.map(async (path2) => {
+        const content = await this.readFile(scope, `${fromRelativePath}/${path2}`);
+        if (content === void 0) throw new SecurityError(`Managed file disappeared during move: ${path2}`);
+        return { relativePath: path2, content };
+      }));
+      await mkdir(to, { recursive: false });
+      try {
+        for (const file of files) {
+          const destination = await this.safeTarget(scope, `${toRelativePath}/${file.relativePath}`, true);
+          await mkdir(dirname(destination), { recursive: true });
+          await this.safeTarget(scope, `${toRelativePath}/${file.relativePath}`, true);
+          await writeFile(destination, file.content, { flag: "wx", mode: 384 });
+        }
+        await this.remove(scope, fromRelativePath);
+      } catch (failure) {
+        await this.remove(scope, toRelativePath).catch(() => void 0);
+        throw failure;
+      }
+    }
   }
   async remove(scope, relativePath) {
     const target = await this.safeTarget(scope, relativePath, true);
@@ -16551,31 +17337,98 @@ var NodeMarketplaceStorage = class {
     return this.safeTarget(scope, relativePath, allowMissing);
   }
   async safeTarget(scope, relativePath, allowMissing) {
-    const root = this.root(scope);
-    const target = safeChild(root, relativePath);
-    await assertNoSymlinkPath(root, target, allowMissing);
+    const mapped = scope === "global" && relativePath.startsWith(".config/opencode/");
+    const root = mapped ? this.opencodeRoot.directory : this.root(scope);
+    const target = safeChild(root, mapped ? relativePath.slice(".config/opencode/".length) : relativePath);
+    await assertNoSymlinkPath(mapped ? parse(root).root : root, target, allowMissing);
     return target;
   }
   async validateRoot(root, label) {
-    if (!isAbsolute(root)) throw new SecurityError(`${label} root must be absolute.`);
+    if (!isAbsolute2(root)) throw new SecurityError(`${label} root must be absolute.`);
     const info = await lstat(root).catch(() => void 0);
     if (!info?.isDirectory()) throw new SecurityError(`${label} root must be an existing directory.`);
     if (info.isSymbolicLink()) throw new SecurityError(`${label} root must not be a symbolic link.`);
     await access(root, constants.R_OK | constants.W_OK);
   }
 };
+var heldOperationLocks = new AsyncLocalStorage();
+async function withOperationLock(storage, roots, action) {
+  const locks = [];
+  const held = heldOperationLocks.getStore() ?? /* @__PURE__ */ new Set();
+  try {
+    for (const scope of [...new Set(roots.map((root) => root === "global" ? "global" : "workspace"))].sort()) {
+      const lockDir = resolve3(storage.root(scope), ".ai_marketplace");
+      const lockPath = resolve3(lockDir, ".operation.lock");
+      const lockKey = process.platform === "win32" ? lockPath.toLowerCase() : lockPath;
+      if (held.has(lockKey) || locks.some((lock) => (process.platform === "win32" ? lock.path.toLowerCase() : lock.path) === lockKey)) continue;
+      await storage.assertSafe(scope, ".ai_marketplace/.operation.lock", true);
+      await mkdir(lockDir, { recursive: true });
+      await storage.assertSafe(scope, ".ai_marketplace/.operation.lock", true);
+      const handle = await acquireLock(lockPath);
+      locks.push({ close: () => handle.close(), path: lockPath });
+    }
+    return await heldOperationLocks.run(/* @__PURE__ */ new Set([...held, ...locks.map((lock) => process.platform === "win32" ? lock.path.toLowerCase() : lock.path)]), action);
+  } finally {
+    for (const lock of locks.reverse()) {
+      await lock.close().catch(() => void 0);
+      await rm(lock.path, { force: true }).catch(() => void 0);
+    }
+  }
+}
+async function acquireLock(lockPath) {
+  try {
+    const handle = await open(lockPath, "wx", 384);
+    await handle.writeFile(`${JSON.stringify({ pid: process.pid, startedAt: (/* @__PURE__ */ new Date()).toISOString() })}
+`);
+    return handle;
+  } catch (error) {
+    if (!isCode(error, "EEXIST")) throw error;
+  }
+  if (await isStaleLock(lockPath)) {
+    await rm(lockPath, { force: true });
+    try {
+      const handle = await open(lockPath, "wx", 384);
+      await handle.writeFile(`${JSON.stringify({ pid: process.pid, startedAt: (/* @__PURE__ */ new Date()).toISOString() })}
+`);
+      return handle;
+    } catch (error) {
+      if (!isCode(error, "EEXIST")) throw error;
+    }
+  }
+  throw new SecurityError(`Another marketplace operation holds ${lockPath}.`);
+}
+async function isStaleLock(lockPath) {
+  try {
+    const parsed = JSON.parse(await readFile(lockPath, "utf8"));
+    if (typeof parsed.pid !== "number" || !Number.isSafeInteger(parsed.pid) || parsed.pid <= 0 || typeof parsed.startedAt !== "string") return false;
+    const startedAt = Date.parse(parsed.startedAt);
+    if (!Number.isFinite(startedAt)) return false;
+    if (Date.now() - startedAt < 3e5) {
+      const journal = JSON.parse(await readFile(resolve3(dirname(lockPath), "opencode-agent-journal.json"), "utf8"));
+      if (typeof journal !== "object" || journal === null || !("version" in journal) || journal.version !== 1 || !("ownerPid" in journal) || typeof journal.ownerPid !== "number" || !Number.isSafeInteger(journal.ownerPid) || journal.ownerPid <= 0) return false;
+    }
+    try {
+      process.kill(parsed.pid, 0);
+      return false;
+    } catch (error) {
+      return isCode(error, "ESRCH");
+    }
+  } catch {
+    return false;
+  }
+}
 function safeChild(root, input) {
-  if (!input || isAbsolute(input) || input.includes("\0")) throw new SecurityError(`Unsafe relative path: ${input}`);
-  const target = resolve2(root, input);
-  const within = relative(resolve2(root), target);
-  if (!within || within === ".." || within.startsWith(`..${sep}`) || isAbsolute(within)) throw new SecurityError(`Path escapes configured root: ${input}`);
+  if (!input || isAbsolute2(input) || input.includes("\0")) throw new SecurityError(`Unsafe relative path: ${input}`);
+  const target = resolve3(root, input);
+  const within = relative(resolve3(root), target);
+  if (!within || within === ".." || within.startsWith(`..${sep}`) || isAbsolute2(within)) throw new SecurityError(`Path escapes configured root: ${input}`);
   return target;
 }
 async function assertNoSymlinkPath(root, target, allowMissing = true) {
   const rel = relative(root, target);
-  let current = resolve2(root);
+  let current = resolve3(root);
   for (const segment of rel.split(sep)) {
-    current = resolve2(current, segment);
+    current = resolve3(current, segment);
     try {
       if ((await lstat(current)).isSymbolicLink()) throw new SecurityError(`Symbolic links are not allowed in managed paths: ${current}`);
     } catch (error) {
@@ -16594,10 +17447,10 @@ function isCode(error, code) {
 // packages/marketplace-node-cli/src/mcpScriptRunner.ts
 import { spawn } from "node:child_process";
 import { lstat as lstat2 } from "node:fs/promises";
-import { join } from "node:path";
+import { join as join2 } from "node:path";
 
 // packages/marketplace-node-cli/src/credentials.ts
-var import_core2 = __toESM(require_out(), 1);
+var import_core3 = __toESM(require_out(), 1);
 function createEnvironmentCredentialProvider(env) {
   return {
     sharedCredentials: async (provider) => sharedCredentials(env, provider),
@@ -16624,7 +17477,7 @@ function sharedCredentials(env, provider) {
   }
 }
 function sourceCredentials(env, source) {
-  const suffix = (0, import_core2.normalizedSourceCredentialId)(source.id);
+  const suffix = (0, import_core3.normalizedSourceCredentialId)(source.id);
   switch (source.provider) {
     case "github":
       return compact([credential("bearer", env[`AI_MARKETPLACE_GITHUB_TOKEN_${suffix}`], `AI_MARKETPLACE_GITHUB_TOKEN_${suffix}`)]);
@@ -16664,11 +17517,11 @@ var maximumHostFrameBytes = 64 * 1024;
 import { spawn as spawn2 } from "node:child_process";
 import { lstat as lstat3 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { isAbsolute as isAbsolute3, join as join2, relative as relative2, resolve as resolve4, sep as sep2 } from "node:path";
+import { isAbsolute as isAbsolute4, join as join3, relative as relative2, resolve as resolve5, sep as sep2 } from "node:path";
 var outputLimit = 64 * 1024;
 var HarnessMcpScriptRunner = class {
   async run(request) {
-    const root = resolve4(homedir2());
+    const root = resolve5(homedir2());
     const packagePath = await safePath(root, request.packagePath, "directory");
     const scriptPath = await safePath(root, `${request.packagePath}/${request.script}`, "file");
     const candidates = process.platform === "win32" ? [{ command: "py", prefix: ["-3"] }, { command: "python3", prefix: [] }, { command: "python", prefix: [] }] : [{ command: "python3", prefix: [] }, { command: "python", prefix: [] }];
@@ -16690,14 +17543,14 @@ var HarnessMcpScriptRunner = class {
   }
 };
 async function safePath(root, relativePath, kind) {
-  if (!relativePath || isAbsolute3(relativePath) || relativePath.includes("\0")) throw new Error("Unsafe MCP lifecycle package path.");
-  const target = resolve4(root, relativePath);
+  if (!relativePath || isAbsolute4(relativePath) || relativePath.includes("\0")) throw new Error("Unsafe MCP lifecycle package path.");
+  const target = resolve5(root, relativePath);
   const child = relative2(root, target);
-  if (!child || child === ".." || child.startsWith(`..${sep2}`) || isAbsolute3(child)) throw new Error("MCP lifecycle package path escapes the user directory.");
+  if (!child || child === ".." || child.startsWith(`..${sep2}`) || isAbsolute4(child)) throw new Error("MCP lifecycle package path escapes the user directory.");
   let current = root;
   const segments = child.split(sep2);
   for (const [index, segment] of segments.entries()) {
-    current = join2(current, segment);
+    current = join3(current, segment);
     const info = await lstat3(current);
     if (info.isSymbolicLink()) throw new Error("MCP lifecycle package paths cannot contain symbolic links.");
     if (index < segments.length - 1 && !info.isDirectory()) throw new Error("MCP lifecycle package path contains a non-directory component.");
@@ -16776,8 +17629,8 @@ var policy = {
   supportedScopes: ["workspace", "global"]
 };
 var userHome = homedir3();
-var dshHome = process.env.DSH_HOME || join3(userHome, ".dsh");
-var pluginRoot = resolve5(dirname2(fileURLToPath(import.meta.url)), "..");
+var dshHome = process.env.DSH_HOME || join4(userHome, ".dsh");
+var pluginRoot = resolve6(dirname2(fileURLToPath(import.meta.url)), "..");
 var testedHarnessVersion = "0.1.5-rc.3";
 function apply(ctx) {
   ctx.inject(["systemPrompt"], (ready) => ready.effect(() => ready.systemPrompt.section({
@@ -16903,7 +17756,7 @@ function respond(res, status, value) {
 }
 async function profiles() {
   try {
-    return (await readdir(join3(dshHome, "profiles"), { withFileTypes: true })).filter((item) => item.isDirectory() && profileName.test(item.name)).map((item) => item.name).sort();
+    return (await readdir2(join4(dshHome, "profiles"), { withFileTypes: true })).filter((item) => item.isDirectory() && profileName.test(item.name)).map((item) => item.name).sort();
   } catch {
     return ["web"];
   }
@@ -16951,8 +17804,8 @@ var HarnessStorage = class {
       const sourcePath = await source.storage.assertSafe("global", source.path, false);
       const files = [];
       const walk = async (directory) => {
-        for (const entry of await readdir(directory, { withFileTypes: true })) {
-          const path2 = join3(directory, entry.name);
+        for (const entry of await readdir2(directory, { withFileTypes: true })) {
+          const path2 = join4(directory, entry.name);
           const stat2 = await lstat4(path2);
           if (stat2.isSymbolicLink()) throw new Error("Harness payload contains a symlink.");
           if (stat2.isDirectory()) await walk(path2);
@@ -16977,8 +17830,8 @@ var HarnessStorage = class {
     const root = await at.storage.assertSafe(scope, at.path, false);
     const files = [];
     const walk = async (directory) => {
-      for (const entry of await readdir(directory, { withFileTypes: true })) {
-        const child = join3(directory, entry.name);
+      for (const entry of await readdir2(directory, { withFileTypes: true })) {
+        const child = join4(directory, entry.name);
         const stat2 = await lstat4(child);
         if (stat2.isSymbolicLink()) throw new Error("Harness payload contains a symlink.");
         if (stat2.isDirectory()) await walk(child);
@@ -16996,12 +17849,12 @@ var ProfileManager = class {
     if (dependency === void 0) await this.add(profile, name, "");
   }
   async add(profile, bundle, payload) {
-    const path2 = payload ? resolve5(userHome, payload) : pluginRoot;
+    const path2 = payload ? resolve6(userHome, payload) : pluginRoot;
     await this.assertDependency(profile, bundle, path2, true);
     await this.run(["plugin", "--profile", profile, "add", `file:${path2.replaceAll("\\", "/")}`]);
   }
   async remove(profile, bundle, payload) {
-    await this.assertDependency(profile, bundle, resolve5(userHome, payload), false);
+    await this.assertDependency(profile, bundle, resolve6(userHome, payload), false);
     await this.run(["plugin", "--profile", profile, "remove", bundle]);
   }
   async addPresetRoot(profile, bundlePath, presetRoot, alreadyOwned) {
@@ -17039,29 +17892,29 @@ var ProfileManager = class {
   }
   bundlePath(relativePath) {
     if (!relativePath || relativePath.split(/[\\/]/).some((segment) => segment === ".." || segment === ".")) throw new Error("Unsafe DeepSeek Harness bundle path.");
-    const path2 = resolve5(userHome, relativePath);
-    const within = relative3(resolve5(userHome, ".ai_marketplace"), path2);
-    if (!within || within.startsWith("..") || within.startsWith("../") || isAbsolute4(within)) throw new Error("Preset root bundle is outside Marketplace ownership.");
+    const path2 = resolve6(userHome, relativePath);
+    const within = relative3(resolve6(userHome, ".ai_marketplace"), path2);
+    if (!within || within.startsWith("..") || within.startsWith("../") || isAbsolute5(within)) throw new Error("Preset root bundle is outside Marketplace ownership.");
     return path2;
   }
   presetPath(bundle, relativePath) {
     if (!relativePath || relativePath.split(/[\\/]/).some((segment) => segment === ".." || segment === ".")) throw new Error("Unsafe Harness preset root path.");
-    const path2 = resolve5(bundle, relativePath);
+    const path2 = resolve6(bundle, relativePath);
     const within = relative3(bundle, path2);
-    if (!within || within.startsWith("..") || isAbsolute4(within)) throw new Error("Harness preset root escapes its installed bundle.");
+    if (!within || within.startsWith("..") || isAbsolute5(within)) throw new Error("Harness preset root escapes its installed bundle.");
     return path2.replaceAll("\\", "/");
   }
   async readProfilePatch(profile) {
     if (!profileName.test(profile)) throw new Error("Invalid Harness profile name.");
     try {
-      return await readFile2(join3(dshHome, "profiles", profile, "cordis.patch.yml"), "utf8");
+      return await readFile2(join4(dshHome, "profiles", profile, "cordis.patch.yml"), "utf8");
     } catch (error) {
       if (error.code === "ENOENT") return void 0;
       throw error;
     }
   }
   async writeProfilePatch(profile, content) {
-    const path2 = join3(dshHome, "profiles", profile, "cordis.patch.yml");
+    const path2 = join4(dshHome, "profiles", profile, "cordis.patch.yml");
     const temporary = `${path2}.ai-marketplace-${Date.now()}.tmp`;
     await writeFile2(temporary, content, { encoding: "utf8", flag: "wx" });
     try {
@@ -17071,7 +17924,7 @@ var ProfileManager = class {
     }
   }
   presetOwnershipPath(profile) {
-    return join3(dshHome, "profiles", profile, ".ai-marketplace-agent-presets.json");
+    return join4(dshHome, "profiles", profile, ".ai-marketplace-agent-presets.json");
   }
   async readPresetOwnership(profile) {
     try {
@@ -17102,7 +17955,7 @@ var ProfileManager = class {
   async dependency(profile, bundle) {
     if (!profileName.test(profile) || !bundleName.test(bundle)) throw new Error("Invalid Harness profile or bundle name.");
     try {
-      const value = JSON.parse(await readFile2(join3(dshHome, "profiles", profile, "package.json"), "utf8"));
+      const value = JSON.parse(await readFile2(join4(dshHome, "profiles", profile, "package.json"), "utf8"));
       if (!value || typeof value !== "object") return void 0;
       const deps = value.dependencies;
       return deps && typeof deps === "object" ? deps[bundle] : void 0;
@@ -17112,7 +17965,7 @@ var ProfileManager = class {
     }
   }
   async resolveBasePresetConfig(profile) {
-    const path2 = join3(dshHome, "profiles", profile, "package.json");
+    const path2 = join4(dshHome, "profiles", profile, "package.json");
     let manifest;
     try {
       manifest = JSON.parse(await readFile2(path2, "utf8"));
@@ -17125,7 +17978,7 @@ var ProfileManager = class {
     for (const bundle of manifest.dsh.profile.bundles) {
       if (typeof bundle !== "string" || !bundleName.test(bundle)) continue;
       try {
-        layers.push(await readFile2(join3(dshHome, "profiles", profile, "node_modules", ...bundle.split("/"), "cordis.patch.yml"), "utf8"));
+        layers.push(await readFile2(join4(dshHome, "profiles", profile, "node_modules", ...bundle.split("/"), "cordis.patch.yml"), "utf8"));
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
       }
@@ -17135,7 +17988,7 @@ var ProfileManager = class {
   async assertDependency(profile, bundle, path2, allowMissing) {
     const dependency = await this.dependency(profile, bundle);
     if (dependency === void 0 && allowMissing) return;
-    if (typeof dependency !== "string" || !/^(?:file|link):/.test(dependency) || resolve5(dshHome, "profiles", profile, dependency.slice(dependency.indexOf(":") + 1)) !== path2) {
+    if (typeof dependency !== "string" || !/^(?:file|link):/.test(dependency) || resolve6(dshHome, "profiles", profile, dependency.slice(dependency.indexOf(":") + 1)) !== path2) {
       throw new Error(`Harness bundle '${bundle}' has another owner in profile '${profile}'.`);
     }
   }
@@ -17162,8 +18015,8 @@ var ProfileManager = class {
 function collectRules(cwd) {
   const profileIndex = process.argv.indexOf("--profile");
   const profile = profileIndex >= 0 && profileName.test(process.argv[profileIndex + 1] ?? "") ? process.argv[profileIndex + 1] : "web";
-  const roots = [{ path: join3(dshHome, "rules"), scope: "global", state: join3(userHome, ".ai_marketplace", "installed.json") }];
-  if (cwd) roots.push({ path: join3(resolve5(cwd), ".dsh", "rules"), scope: "workspace", state: join3(resolve5(cwd), ".ai_marketplace", "installed.json") });
+  const roots = [{ path: join4(dshHome, "rules"), scope: "global", state: join4(userHome, ".ai_marketplace", "installed.json") }];
+  if (cwd) roots.push({ path: join4(resolve6(cwd), ".dsh", "rules"), scope: "workspace", state: join4(resolve6(cwd), ".ai_marketplace", "installed.json") });
   const sections = [];
   for (const root of roots) {
     if (!isDirectory(root.path)) continue;
@@ -17171,7 +18024,7 @@ function collectRules(cwd) {
     for (const id of readdirSync(root.path).sort()) {
       if (!profileName.test(id)) continue;
       if (!managed.has(id)) continue;
-      const path2 = join3(root.path, id, "RULE.md");
+      const path2 = join4(root.path, id, "RULE.md");
       if (!isFile2(path2)) continue;
       sections.push(`## ${id}
 ${readFileSync(path2, "utf8")}`);

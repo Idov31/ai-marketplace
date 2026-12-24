@@ -1,14 +1,25 @@
 import * as os from "os";
 import * as path from "path";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { lstat, open, readFile, rm } from "node:fs/promises";
 import * as vscode from "vscode";
-import { safeJoinRelative, type InstallScope, type MarketplaceStorage, type PackageFile } from "@ai-marketplace/core";
+import { resolveOpenCodeConfigRoot, safeJoinRelative, type InstallScope, type MarketplaceStorage, type PackageFile } from "@ai-marketplace/core";
 import { safeJoinWorkspace } from "./pathSafety";
 
 const fileTypes = vscode.FileType ?? { File: 1, Directory: 2, SymbolicLink: 64 };
+const heldOperationLocks = new AsyncLocalStorage<ReadonlySet<string>>();
 
 export class VscodeMarketplaceStorage implements MarketplaceStorage {
+  public withRecoveryLock<T>(scope: InstallScope, action: () => Promise<T>): Promise<T> { return this.withOperationLock([scope], action); }
+  private readonly opencodeRoot = resolveOpenCodeConfigRoot(os.homedir(), process.env);
+  public openCodeConfigRoot() { return this.opencodeRoot; }
+  public async resolveLocalPath(scope: InstallScope, relativePath: string): Promise<string> {
+    await this.assertNoSymlinkPath(scope, relativePath);
+    const uri = this.target(scope, relativePath);
+    if (uri.scheme !== "file") throw new Error("OpenCode agents require a local filesystem path.");
+    return uri.fsPath;
+  }
   private readonly globalRoot = vscode.Uri.file(os.homedir());
   private readonly harnessHome = vscode.Uri.file(process.env.DSH_HOME || path.join(os.homedir(), ".dsh"));
 
@@ -91,6 +102,7 @@ export class VscodeMarketplaceStorage implements MarketplaceStorage {
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(to, ".."));
     const from = this.target(scope, fromRelativePath);
     if (from.scheme === "file" && to.scheme === "file" && path.parse(from.fsPath).root !== path.parse(to.fsPath).root) {
+      if (scope === "global" && (fromRelativePath.startsWith(".config/opencode/") || toRelativePath.startsWith(".config/opencode/"))) await this.listFiles(scope, fromRelativePath);
       await vscode.workspace.fs.copy(from, to, { overwrite: false });
       await vscode.workspace.fs.delete(from, { recursive: true, useTrash: false });
     } else {
@@ -108,9 +120,11 @@ export class VscodeMarketplaceStorage implements MarketplaceStorage {
   }
 
   public async withOperationLock<T>(scopes: readonly InstallScope[], action: () => Promise<T>): Promise<T> {
-    const lockUris = [...new Set(scopes.map((scope) => scope === "global" ? "global" : "workspace"))]
-      .sort()
-      .map((scope) => vscode.Uri.joinPath(this.root(scope), ".ai_marketplace", ".operation.lock"));
+    const requested = [...new Set(scopes.map((scope) => scope === "global" ? "global" : "workspace"))]
+      .sort().map((scope) => vscode.Uri.joinPath(this.root(scope), ".ai_marketplace", ".operation.lock"));
+    const keyFor = (uri: vscode.Uri) => `${uri.scheme}:${process.platform === "win32" ? uri.fsPath.toLowerCase() : uri.fsPath}`;
+    const held = heldOperationLocks.getStore() ?? new Set<string>();
+    const lockUris = [...new Map(requested.map((uri) => [keyFor(uri), uri])).values()].filter((uri) => !held.has(keyFor(uri)));
     const locks: Array<{ close(): Promise<void>; uri: vscode.Uri }> = [];
     const remoteReleases: Array<() => void> = [];
     try {
@@ -126,7 +140,7 @@ export class VscodeMarketplaceStorage implements MarketplaceStorage {
         const handle = await acquireLock(uri.fsPath);
         locks.push({ close: () => handle.close(), uri });
       }
-      return await action();
+      return await heldOperationLocks.run(new Set([...held, ...lockUris.map(keyFor)]), action);
     } finally {
       for (const lock of locks.reverse()) {
         await lock.close().catch(() => undefined);
@@ -158,6 +172,9 @@ export class VscodeMarketplaceStorage implements MarketplaceStorage {
   }
 
   private target(scope: InstallScope, relativePath: string): vscode.Uri {
+    if (scope === "global" && relativePath.startsWith(".config/opencode/")) {
+      return safeJoinWorkspace(vscode.Uri.file(this.opencodeRoot.directory), relativePath.slice(".config/opencode/".length));
+    }
     if (scope === "global" && relativePath.startsWith(".dsh/")) {
       return safeJoinWorkspace(this.harnessHome, relativePath.slice(".dsh/".length));
     }
@@ -166,8 +183,9 @@ export class VscodeMarketplaceStorage implements MarketplaceStorage {
 
   private async assertNoSymlinkPath(scope: InstallScope, relativePath: string): Promise<void> {
     const harness = scope === "global" && relativePath.startsWith(".dsh/");
-    const root = harness ? this.harnessHome : this.root(scope);
-    const pathToCheck = harness ? relativePath.slice(".dsh/".length) : relativePath;
+    const opencode = scope === "global" && relativePath.startsWith(".config/opencode/");
+    const root = opencode ? vscode.Uri.file(path.parse(this.opencodeRoot.directory).root) : harness ? this.harnessHome : this.root(scope);
+    const pathToCheck = opencode ? path.relative(path.parse(this.opencodeRoot.directory).root, path.join(this.opencodeRoot.directory, safeJoinRelative(relativePath.slice(".config/opencode/".length)))).replaceAll("\\", "/") : harness ? relativePath.slice(".dsh/".length) : relativePath;
     const segments = safeJoinRelative(pathToCheck).split("/");
     let cursor = root;
     for (const segment of ["", ...segments]) {
@@ -223,7 +241,11 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
     const parsed = JSON.parse(await readFile(lockPath, "utf8")) as { pid?: unknown; startedAt?: unknown };
     if (typeof parsed.pid !== "number" || !Number.isSafeInteger(parsed.pid) || parsed.pid <= 0 || typeof parsed.startedAt !== "string") return false;
     const startedAt = Date.parse(parsed.startedAt);
-    if (!Number.isFinite(startedAt) || Date.now() - startedAt < 300_000) return false;
+    if (!Number.isFinite(startedAt)) return false;
+    if (Date.now() - startedAt < 300_000) {
+      const journal: unknown = JSON.parse(await readFile(path.join(path.dirname(lockPath), "opencode-agent-journal.json"), "utf8"));
+      if (typeof journal !== "object" || journal === null || !("version" in journal) || journal.version !== 1 || !("ownerPid" in journal) || typeof journal.ownerPid !== "number" || !Number.isSafeInteger(journal.ownerPid) || journal.ownerPid <= 0) return false;
+    }
     try {
       process.kill(parsed.pid, 0);
       return false;

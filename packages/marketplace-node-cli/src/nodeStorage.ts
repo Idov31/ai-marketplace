@@ -1,15 +1,40 @@
 import { constants } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { access, lstat, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import type { InstallScope, MarketplaceStorage, PackageFile } from "@ai-marketplace/core";
+import { access, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, parse, relative, resolve, sep } from "node:path";
+import { resolveOpenCodeConfigRoot, type InstallScope, type MarketplaceStorage, type PackageFile } from "@ai-marketplace/core";
 
 export class SecurityError extends Error {}
 
 export class NodeMarketplaceStorage implements MarketplaceStorage {
+  public withRecoveryLock<T>(scope: InstallScope, action: () => Promise<T>): Promise<T> { return withOperationLock(this, [scope], action); }
+  private readonly opencodeRoot: ReturnType<typeof resolveOpenCodeConfigRoot>;
+  public openCodeConfigRoot() { return this.opencodeRoot; }
+  public async listFiles(scope: InstallScope, relativePath: string): Promise<readonly string[]> {
+    const root = await this.safeTarget(scope, relativePath, false);
+    const result: string[] = [];
+    const walk = async (directory: string, prefix: string): Promise<void> => {
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const absolute = await this.safeTarget(scope, `${relativePath}/${path}`, false);
+        if (entry.isSymbolicLink()) throw new SecurityError("Marketplace payload contains a symbolic link.");
+        if (entry.isDirectory()) await walk(absolute, path);
+        else if (entry.isFile()) result.push(path);
+        else throw new SecurityError("Marketplace payload contains an unsupported filesystem entry.");
+      }
+    };
+    await walk(root, "");
+    return result.sort();
+  }
+  public async resolveLocalPath(scope: InstallScope, relativePath: string): Promise<string> {
+    return this.safeTarget(scope, relativePath, true);
+  }
   private readonly atomicWriteQueues = new Map<string, Promise<void>>();
 
-  public constructor(private readonly workspaceRoot: string, private readonly globalRoot: string) {}
+  public constructor(private readonly workspaceRoot: string, private readonly globalRoot: string, environment: Readonly<Record<string, string | undefined>> = process.env) {
+    this.opencodeRoot = resolveOpenCodeConfigRoot(globalRoot, environment);
+  }
 
   public async validateRoots(): Promise<void> {
     await this.validateRoot(this.workspaceRoot, "workspace");
@@ -97,7 +122,26 @@ export class NodeMarketplaceStorage implements MarketplaceStorage {
     const to = await this.safeTarget(scope, toRelativePath, true);
     if (await exists(to)) throw new SecurityError(`Move destination already exists: ${toRelativePath}`);
     await mkdir(dirname(to), { recursive: true });
-    await rename(from, to);
+    try { await rename(from, to); }
+    catch (error) {
+      if (!isCode(error, "EXDEV")) throw error;
+      const entries = await this.listFiles(scope, fromRelativePath);
+      const files = await Promise.all(entries.map(async (path) => {
+        const content = await this.readFile(scope, `${fromRelativePath}/${path}`);
+        if (content === undefined) throw new SecurityError(`Managed file disappeared during move: ${path}`);
+        return { relativePath: path, content };
+      }));
+      await mkdir(to, { recursive: false });
+      try {
+        for (const file of files) {
+          const destination = await this.safeTarget(scope, `${toRelativePath}/${file.relativePath}`, true);
+          await mkdir(dirname(destination), { recursive: true });
+          await this.safeTarget(scope, `${toRelativePath}/${file.relativePath}`, true);
+          await writeFile(destination, file.content, { flag: "wx", mode: 0o600 });
+        }
+        await this.remove(scope, fromRelativePath);
+      } catch (failure) { await this.remove(scope, toRelativePath).catch(() => undefined); throw failure; }
+    }
   }
 
   public async remove(scope: InstallScope, relativePath: string): Promise<void> {
@@ -114,9 +158,10 @@ export class NodeMarketplaceStorage implements MarketplaceStorage {
   }
 
   private async safeTarget(scope: InstallScope, relativePath: string, allowMissing: boolean): Promise<string> {
-    const root = this.root(scope);
-    const target = safeChild(root, relativePath);
-    await assertNoSymlinkPath(root, target, allowMissing);
+    const mapped = scope === "global" && relativePath.startsWith(".config/opencode/");
+    const root = mapped ? this.opencodeRoot.directory : this.root(scope);
+    const target = safeChild(root, mapped ? relativePath.slice(".config/opencode/".length) : relativePath);
+    await assertNoSymlinkPath(mapped ? parse(root).root : root, target, allowMissing);
     return target;
   }
 
@@ -129,19 +174,24 @@ export class NodeMarketplaceStorage implements MarketplaceStorage {
   }
 }
 
+const heldOperationLocks = new AsyncLocalStorage<ReadonlySet<string>>();
+
 export async function withOperationLock<T>(storage: NodeMarketplaceStorage, roots: readonly InstallScope[], action: () => Promise<T>): Promise<T> {
   const locks: Array<{ close(): Promise<void>; path: string }> = [];
+  const held = heldOperationLocks.getStore() ?? new Set<string>();
   try {
     for (const scope of [...new Set(roots.map((root) => root === "global" ? "global" : "workspace") as readonly ("workspace" | "global")[])].sort()) {
       const lockDir = resolve(storage.root(scope), ".ai_marketplace");
+      const lockPath = resolve(lockDir, ".operation.lock");
+      const lockKey = process.platform === "win32" ? lockPath.toLowerCase() : lockPath;
+      if (held.has(lockKey) || locks.some((lock) => (process.platform === "win32" ? lock.path.toLowerCase() : lock.path) === lockKey)) continue;
       await storage.assertSafe(scope, ".ai_marketplace/.operation.lock", true);
       await mkdir(lockDir, { recursive: true });
       await storage.assertSafe(scope, ".ai_marketplace/.operation.lock", true);
-      const lockPath = resolve(lockDir, ".operation.lock");
       const handle = await acquireLock(lockPath);
       locks.push({ close: () => handle.close(), path: lockPath });
     }
-    return await action();
+    return await heldOperationLocks.run(new Set([...held, ...locks.map((lock) => process.platform === "win32" ? lock.path.toLowerCase() : lock.path)]), action);
   } finally {
     for (const lock of locks.reverse()) {
       await lock.close().catch(() => undefined);
@@ -176,7 +226,11 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
     const parsed = JSON.parse(await readFile(lockPath, "utf8")) as { pid?: unknown; startedAt?: unknown };
     if (typeof parsed.pid !== "number" || !Number.isSafeInteger(parsed.pid) || parsed.pid <= 0 || typeof parsed.startedAt !== "string") return false;
     const startedAt = Date.parse(parsed.startedAt);
-    if (!Number.isFinite(startedAt) || Date.now() - startedAt < 300_000) return false;
+    if (!Number.isFinite(startedAt)) return false;
+    if (Date.now() - startedAt < 300_000) {
+      const journal: unknown = JSON.parse(await readFile(resolve(dirname(lockPath), "opencode-agent-journal.json"), "utf8"));
+      if (typeof journal !== "object" || journal === null || !("version" in journal) || journal.version !== 1 || !("ownerPid" in journal) || typeof journal.ownerPid !== "number" || !Number.isSafeInteger(journal.ownerPid) || journal.ownerPid <= 0) return false;
+    }
     try { process.kill(parsed.pid, 0); return false; } catch (error) { return isCode(error, "ESRCH"); }
   } catch {
     return false;

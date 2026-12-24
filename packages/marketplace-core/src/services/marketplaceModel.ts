@@ -288,6 +288,7 @@ export function eligibleInstallPlatforms(
 
 export function supportsPlatformScope(pkg: MarketplacePackage, platform: Platform, scope: InstallScope): boolean {
   if (!pkg.manifest.platforms.includes(platform) || !pkg.manifest.delivery.includes(scope)) return false;
+  if (platform === "opencode") return scope !== "cloud" && (pkg.manifest.type === "skill" || pkg.manifest.type === "agent" || (pkg.manifest.type === "mcp" && scope === "global"));
   if (platform !== "deepseek-harness") return true;
   return scope === "global" || (scope === "workspace" && (pkg.manifest.type === "skill" || pkg.manifest.type === "rule"));
 }
@@ -317,6 +318,7 @@ export function mcpInstallPlatformCandidates(
   defaultPlatform: Platform
 ): readonly Platform[] {
   return orderPlatforms(pkg.manifest.platforms, defaultPlatform)
+    .filter((platform) => supportsPlatformScope(pkg, platform, "global"))
     .filter((platform) => !isInstalled(installed, platform, "global"));
 }
 
@@ -349,5 +351,6 @@ export function platformLabel(platform: Platform): string {
     case "github-copilot": return "GitHub Copilot";
     case "claude": return "Claude";
     case "deepseek-harness": return "DeepSeek Harness";
+    case "opencode": return "OpenCode";
   }
 }

@@ -29,7 +29,8 @@ const activeV1 = { introducedIn: 1, deprecatedIn: null, removedIn: null, replace
 
 export const canonicalManifestFields: Readonly<Record<string, ManifestFieldLifecycle>> = Object.freeze(Object.fromEntries([
   "schema_version", "minimum_reader_schema_version",
-  "package", "package.name", "package.type", "package.version", "package.description", "package.group", "package.entrypoint",
+  "package", "package.name", "package.type", "package.version", "package.description", "package.group", "package.entrypoint", "package.platform_entrypoints",
+  "package.platform_entrypoints.codex", "package.platform_entrypoints.cursor", "package.platform_entrypoints.github-copilot", "package.platform_entrypoints.claude", "package.platform_entrypoints.deepseek-harness", "package.platform_entrypoints.opencode",
   "targets", "targets.platforms", "targets.delivery",
   "installation", "installation.default",
   "metadata", "metadata.tags", "metadata.icon", "metadata.evaluation_score",
@@ -112,10 +113,11 @@ export function createMarketplaceManifestJsonSchema(): Readonly<Record<string, u
       package: property("package", { type: "object", required: ["name", "type", "version", "description", "entrypoint"], additionalProperties: true, properties: {
         name: string("package.name"), type: string("package.type", { enum: ["skill", "command", "mcp", "agent", "hook", "rule"] }),
         version: string("package.version", { pattern: "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$" }),
-        description: string("package.description"), group: string("package.group"), entrypoint: string("package.entrypoint")
+        description: string("package.description"), group: string("package.group"), entrypoint: string("package.entrypoint"),
+        platform_entrypoints: property("package.platform_entrypoints", { type: "object", additionalProperties: false, properties: Object.fromEntries(["codex", "cursor", "github-copilot", "claude", "deepseek-harness", "opencode"].map((platform) => [platform, string(`package.platform_entrypoints.${platform}`)])) })
       } }),
       targets: property("targets", { type: "object", required: ["platforms", "delivery"], additionalProperties: true, properties: {
-        platforms: property("targets.platforms", { type: "array", minItems: 1, uniqueItems: true, items: { enum: ["codex", "cursor", "github-copilot", "claude", "deepseek-harness"] } }),
+        platforms: property("targets.platforms", { type: "array", minItems: 1, uniqueItems: true, items: { enum: ["codex", "cursor", "github-copilot", "claude", "deepseek-harness", "opencode"] } }),
         delivery: property("targets.delivery", { type: "array", minItems: 1, uniqueItems: true, items: { enum: ["workspace", "global", "cloud"] } })
       } }),
       installation: property("installation", { type: "object", additionalProperties: true, properties: { default: property("installation.default", { type: "boolean", default: false }) } }),

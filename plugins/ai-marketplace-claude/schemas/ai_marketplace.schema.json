@@ -93,6 +93,64 @@
           "x-ai-marketplace-deprecated-in": null,
           "x-ai-marketplace-removed-in": null,
           "x-ai-marketplace-replacement": null
+        },
+        "platform_entrypoints": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "codex": {
+              "type": "string",
+              "minLength": 1,
+              "x-ai-marketplace-introduced-in": 1,
+              "x-ai-marketplace-deprecated-in": null,
+              "x-ai-marketplace-removed-in": null,
+              "x-ai-marketplace-replacement": null
+            },
+            "cursor": {
+              "type": "string",
+              "minLength": 1,
+              "x-ai-marketplace-introduced-in": 1,
+              "x-ai-marketplace-deprecated-in": null,
+              "x-ai-marketplace-removed-in": null,
+              "x-ai-marketplace-replacement": null
+            },
+            "github-copilot": {
+              "type": "string",
+              "minLength": 1,
+              "x-ai-marketplace-introduced-in": 1,
+              "x-ai-marketplace-deprecated-in": null,
+              "x-ai-marketplace-removed-in": null,
+              "x-ai-marketplace-replacement": null
+            },
+            "claude": {
+              "type": "string",
+              "minLength": 1,
+              "x-ai-marketplace-introduced-in": 1,
+              "x-ai-marketplace-deprecated-in": null,
+              "x-ai-marketplace-removed-in": null,
+              "x-ai-marketplace-replacement": null
+            },
+            "deepseek-harness": {
+              "type": "string",
+              "minLength": 1,
+              "x-ai-marketplace-introduced-in": 1,
+              "x-ai-marketplace-deprecated-in": null,
+              "x-ai-marketplace-removed-in": null,
+              "x-ai-marketplace-replacement": null
+            },
+            "opencode": {
+              "type": "string",
+              "minLength": 1,
+              "x-ai-marketplace-introduced-in": 1,
+              "x-ai-marketplace-deprecated-in": null,
+              "x-ai-marketplace-removed-in": null,
+              "x-ai-marketplace-replacement": null
+            }
+          },
+          "x-ai-marketplace-introduced-in": 1,
+          "x-ai-marketplace-deprecated-in": null,
+          "x-ai-marketplace-removed-in": null,
+          "x-ai-marketplace-replacement": null
         }
       },
       "x-ai-marketplace-introduced-in": 1,
@@ -118,7 +176,8 @@
               "cursor",
               "github-copilot",
               "claude",
-              "deepseek-harness"
+              "deepseek-harness",
+              "opencode"
             ]
           },
           "x-ai-marketplace-introduced-in": 1,

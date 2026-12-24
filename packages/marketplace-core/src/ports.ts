@@ -1,6 +1,12 @@
 import type { InstallScope, MarketplaceConfig, McpScriptAction, PackageFile, Platform, RepositoryConfig, RepositoryProvider } from "./types/packages";
 
 export interface MarketplaceStorage {
+  /** Serialize recovery with host mutations; reentrant inside an existing operation lock. */
+  withRecoveryLock?<T>(scope: InstallScope, action: () => Promise<T>): Promise<T>;
+  /** Identity of the resolved global OpenCode configuration directory. */
+  openCodeConfigRoot?(): { readonly identity: string; readonly isDefault: boolean };
+  /** Resolve a safe local path for host-native references, when supported. */
+  resolveLocalPath?(scope: InstallScope, relativePath: string): Promise<string>;
   readFile(scope: InstallScope, relativePath: string): Promise<Uint8Array | undefined>;
   exists(scope: InstallScope, relativePath: string): Promise<boolean>;
   writeFile(scope: InstallScope, relativePath: string, content: Uint8Array): Promise<void>;
