@@ -1035,7 +1035,11 @@ export class PackageInstaller {
     const offloaded = offloadRelativePath("opencode", "agent", id);
     const configPath = safeJoinRelative(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${id}.md`);
     const owners = (await this.stateStore(scope).read()).packages.filter((item) => item.platform === "opencode" && item.type === "agent" && item.scope === scope && item.id === id);
-    for (const owner of owners) { this.assertOpenCodeConfigRoot(owner); await this.assertOpenCodeAgentUnmodified(owner); }
+    for (const owner of owners) {
+      if (owner.installedPath !== active && owner.installedPath !== offloaded) throw new Error("OpenCode package has an unexpected managed path.");
+      this.assertOpenCodeConfigRoot(owner);
+      await this.assertOpenCodeAgentUnmodified(owner);
+    }
     for (const target of [active, offloaded]) {
       if (await this.storage.exists(scope, target) && !owners.some((owner) => owner.installedPath === target)) throw new Error(`OpenCode package path '${target}' exists without matching marketplace ownership.`);
     }
