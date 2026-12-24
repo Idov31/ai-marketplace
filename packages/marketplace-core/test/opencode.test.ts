@@ -34,6 +34,34 @@ function pkg(): MarketplacePackage {
 const files: PackageFile[] = [{ relativePath: "example.toml", content: Buffer.from("name = 'example'") }, { relativePath: "opencode.md", content: Buffer.from("resources: {{packageRoot}}") }];
 
 describe("OpenCode support", () => {
+  it("does not expose uncommitted state to a concurrent reader in the same process", async () => {
+    let pause!: () => void;
+    let resume!: () => void;
+    const stateWritten = new Promise<void>((resolve) => { pause = resolve; });
+    const continueOperation = new Promise<void>((resolve) => { resume = resolve; });
+    class PausedStorage extends MemoryStorage {
+      public override async writeFileAtomic(scope: InstallScope, path: string, content: Uint8Array): Promise<void> {
+        await super.writeFileAtomic(scope, path, content);
+        if (path === ".ai_marketplace/installed.json") { pause(); await continueOperation; }
+      }
+    }
+    const storage = new PausedStorage();
+    const installer = new PackageInstaller(storage, config, async () => files);
+    const install = installer.install(pkg(), "opencode", "workspace");
+    await stateWritten;
+    try {
+      await assert.rejects(() => new PackageInstaller(storage, config, async () => files).listInstalledScope("workspace"), /operation is already running/);
+      let lockAttempted = false;
+      const lockedStorage: MarketplaceStorage = Object.create(storage) as MarketplaceStorage;
+      lockedStorage.withRecoveryLock = async () => { lockAttempted = true; throw new Error("scope lock is busy"); };
+      await assert.rejects(() => new PackageInstaller(lockedStorage, config, async () => files).listInstalledScope("workspace"), /scope lock is busy/);
+      assert.equal(lockAttempted, true);
+    } finally {
+      resume();
+    }
+    await install;
+    assert.equal((await installer.listInstalledScope("workspace"))[0]?.id, "example");
+  });
   it("validates all entrypoints before filtering Harness-only files for install, update and revert", async () => {
     const storage = new MemoryStorage();
     const mixed = { ...pkg(), manifest: { ...pkg().manifest, entrypoint: "package.json", platformEntrypoints: { opencode: "opencode.md" } }, sourceRevision: "a".repeat(40) };

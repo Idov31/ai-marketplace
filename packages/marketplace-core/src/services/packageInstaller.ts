@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { type ManagedConfigContribution, type McpScriptAction, type PackageFile, type InstalledPackage, type MarketplacePackage, type MarketplaceConfig, type Platform, type InstallScope, type PackageMigrationSnapshot } from "../types/packages";
 import { cloudInstallPath, codexAgentConfigRelativePath, installRelativePath, mcpPayloadRelativePath, offloadRelativePath, safeJoinRelative, stateRelativePath } from "./pathPlanning";
 import { type HarnessProfileManager, type MarketplaceStorage, type McpScriptRunner } from "../ports";
@@ -25,6 +26,7 @@ import { isRootManifestFile } from "./manifestSchema";
 import { validateHarnessBundle } from "./harnessBundle";
 
 const activeOpenCodeTransactions = new Set<string>();
+const openCodeTransactionContext = new AsyncLocalStorage<string>();
 const openCodeJournalPath = ".ai_marketplace/opencode-agent-journal.json";
 const maxOpenCodeJournalBytes = 128 * 1024 * 1024;
 
@@ -42,9 +44,12 @@ export class PackageInstaller {
   }
 
   public async listInstalledScope(scope: "workspace" | "global"): Promise<readonly InstalledPackage[]> {
-    await this.recoverOpenCodeAgent(scope);
-    await this.recoverMigration(scope);
-    return (await this.stateStore(scope).read()).packages;
+    const read = async (): Promise<readonly InstalledPackage[]> => {
+      await this.recoverOpenCodeAgent(scope);
+      await this.recoverMigration(scope);
+      return (await this.stateStore(scope).read()).packages;
+    };
+    return this.storage.withRecoveryLock ? this.storage.withRecoveryLock(scope, read) : read();
   }
 
   public async install(pkg: MarketplacePackage, platform: Platform, scope: InstallScope): Promise<InstalledPackage> {
@@ -1059,7 +1064,7 @@ export class PackageInstaller {
     let completed = false;
     let result: T;
     try {
-      result = await action();
+      result = await openCodeTransactionContext.run(transactionId, action);
       completed = true;
       await this.storage.remove(scope, openCodeJournalPath);
       return result;
@@ -1099,7 +1104,9 @@ export class PackageInstaller {
     if (!isRecord(value) || value.version !== 1 || typeof value.transactionId !== "string" || !/^[0-9a-f-]{36}$/.test(value.transactionId) || typeof value.ownerPid !== "number" || !Number.isSafeInteger(value.ownerPid) || value.ownerPid <= 0 || value.scope !== scope || typeof value.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(value.id)) throw new Error("Invalid OpenCode agent recovery journal.");
     if (activeOpenCodeTransactions.has(value.transactionId)) {
       if (!allowActive) throw new Error("An OpenCode agent operation is already running.");
-      return;
+      if (openCodeTransactionContext.getStore() === value.transactionId) return;
+      if (!locked && this.storage.withRecoveryLock) return this.storage.withRecoveryLock(scope, () => this.recoverOpenCodeAgent(scope, allowActive, true));
+      throw new Error("An OpenCode agent operation is already running.");
     }
     if (!locked && this.storage.withRecoveryLock) return this.storage.withRecoveryLock(scope, () => this.recoverOpenCodeAgent(scope, allowActive, true));
     if (value.ownerPid !== process.pid && isProcessAlive(value.ownerPid)) throw new Error("An OpenCode agent operation is still running; recovery cannot start.");
