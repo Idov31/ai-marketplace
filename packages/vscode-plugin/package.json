@@ -231,7 +231,7 @@
   "devDependencies": {
     "@ai-marketplace/core": "1.2.0",
     "@types/node": "^26.6.11",
-    "@types/vscode": "1.146.0",
+    "@types/vscode": "1.138.0",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.74.0",
     "@vscode/test-cli": "^0.0.15",
