@@ -18,7 +18,7 @@ const user = join(temp, "user");
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => ["PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"].includes(key.toUpperCase())));
 const mode = process.argv[3] ?? "opencode";
 if (mode !== "xdg" && mode !== "opencode") throw new Error("Root mode must be xdg or opencode.");
-Object.assign(env, { USERPROFILE: user, XDG_CONFIG_HOME: join(temp, "xdg"), XDG_DATA_HOME: join(temp, "data"), XDG_STATE_HOME: join(temp, "state"), XDG_CACHE_HOME: join(temp, "cache"), APPDATA: join(temp, "appdata"), LOCALAPPDATA: join(temp, "localappdata"), TEMP: join(temp, "temp"), TMP: join(temp, "temp"), ...(mode === "opencode" ? { OPENCODE_CONFIG_DIR: join(temp, "custom-opencode") } : {}) });
+Object.assign(env, { HOME: user, USERPROFILE: user, XDG_CONFIG_HOME: join(temp, "xdg"), XDG_DATA_HOME: join(temp, "data"), XDG_STATE_HOME: join(temp, "state"), XDG_CACHE_HOME: join(temp, "cache"), APPDATA: join(temp, "appdata"), LOCALAPPDATA: join(temp, "localappdata"), TEMP: join(temp, "temp"), TMP: join(temp, "temp"), ...(mode === "opencode" ? { OPENCODE_CONFIG_DIR: join(temp, "custom-opencode") } : {}) });
 env.OPENCODE_PASSWORD = randomBytes(24).toString("hex");
 const headers = { Authorization: `Basic ${Buffer.from(`opencode:${env.OPENCODE_PASSWORD}`).toString("base64")}` };
 for (const path of [work, user, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_STATE_HOME, env.XDG_CACHE_HOME, env.APPDATA, env.LOCALAPPDATA, env.TEMP]) await mkdir(path, { recursive: true });
