@@ -18,17 +18,20 @@ export function mcpConfigRelativePath(platform: Platform): string {
       return ".copilot/mcp-config.json";
     case "claude":
       return ".claude.json";
+    case "opencode":
+      return ".config/opencode/opencode.json";
     case "deepseek-harness":
       throw new Error("DeepSeek Harness MCP servers are installed through profile bundles.");
   }
 }
 
 export function readMcpHostConfig(pkg: MarketplacePackage, platform: Platform, files: readonly PackageFile[]): McpHostConfig {
-  const entrypoint = files.find((file) => file.relativePath === pkg.manifest.entrypoint);
+  const entrypointPath = pkg.manifest.platformEntrypoints?.[platform] ?? pkg.manifest.entrypoint;
+  const entrypoint = files.find((file) => file.relativePath === entrypointPath);
   if (!entrypoint) {
     throw new ValidationError(`MCP package '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
   }
-  return validateMcpEntrypoint(Buffer.from(entrypoint.content).toString("utf8"), pkg.manifest.id, platform, pkg.manifest.entrypoint);
+  return validateMcpEntrypoint(Buffer.from(entrypoint.content).toString("utf8"), pkg.manifest.id, platform, entrypointPath);
 }
 
 export function validateMcpEntrypoint(content: string, packageId: string, platform: Platform, source: string): McpHostConfig {
@@ -43,7 +46,7 @@ export function validateMcpEntrypoint(content: string, packageId: string, platfo
   }
 
   const platformConfig = isRecord(parsed[platform]) ? parsed[platform] : parsed;
-  const servers = platform === "codex"
+  const servers = platform === "opencode" && isRecord(platformConfig["mcp"]) ? platformConfig["mcp"]["servers"] : platform === "codex"
     ? platformConfig["mcp_servers"] ?? platformConfig["mcpServers"]
     : platformConfig["mcpServers"];
   if (!isRecord(servers)) {
@@ -101,6 +104,21 @@ export function removeJsonMcpServer(
   const remainingServers = { ...config["mcpServers"] };
   delete remainingServers[serverName];
   return `${JSON.stringify({ ...config, mcpServers: remainingServers }, null, 2)}\n`;
+}
+
+export function editOpenCodeMcpServer(existingContent: string | undefined, serverName: string, serverConfig: Readonly<Record<string, unknown>> | undefined, expectedExisting?: Readonly<Record<string, unknown>>): string | undefined {
+  const config = parseExistingJsonObject(existingContent, "OpenCode MCP configuration");
+  if (config["mcp"] !== undefined && !isRecord(config["mcp"])) throw new ValidationError("OpenCode mcp must be an object.");
+  const mcp = isRecord(config["mcp"]) ? config["mcp"] : {};
+  if (mcp["servers"] !== undefined && !isRecord(mcp["servers"])) throw new ValidationError("OpenCode mcp.servers must be an object.");
+  const servers = isRecord(mcp["servers"]) ? { ...mcp["servers"] } : {};
+  const existing = servers[serverName];
+  if (existing !== undefined && (!expectedExisting || !sameJsonValue(existing, expectedExisting))) throw new ValidationError(`OpenCode MCP server '${serverName}' already exists or was changed outside AI Marketplace.`);
+  if (serverConfig === undefined) {
+    if (existing === undefined) return existingContent;
+    delete servers[serverName];
+  } else servers[serverName] = serverConfig;
+  return `${JSON.stringify({ ...config, mcp: { ...mcp, servers } }, null, 2)}\n`;
 }
 
 export function readClaudeHookConfig(content: string, source: string): ClaudeHookConfig {
@@ -310,6 +328,11 @@ function isManagedCodexMcpHeader(header: readonly string[], serverName: string):
 }
 
 function normalizeServerConfig(platform: Platform, config: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  if (platform === "opencode") {
+    if (config["type"] === "local" && Array.isArray(config["command"]) && config["command"].every((item) => typeof item === "string")) return config;
+    if (typeof config["command"] !== "string" || (config["args"] !== undefined && (!Array.isArray(config["args"]) || !config["args"].every((item) => typeof item === "string")))) throw new ValidationError("OpenCode MCP requires a local command and string arguments.");
+    return { type: "local", command: [config["command"], ...((config["args"] as string[] | undefined) ?? [])], ...(config["env"] === undefined ? {} : { environment: config["env"] }) };
+  }
   if (platform !== "codex") {
     return config;
   }
@@ -321,7 +344,7 @@ function normalizeServerConfig(platform: Platform, config: Readonly<Record<strin
 }
 
 function looksLikeServerConfig(value: Readonly<Record<string, unknown>>): boolean {
-  return typeof value["command"] === "string" || typeof value["url"] === "string";
+  return typeof value["command"] === "string" || Array.isArray(value["command"]) || typeof value["url"] === "string";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

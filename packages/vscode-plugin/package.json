@@ -190,7 +190,8 @@
             "cursor",
             "github-copilot",
               "claude",
-              "deepseek-harness"
+              "deepseek-harness",
+              "opencode"
           ],
           "default": "codex",
           "description": "Default platform selected when installing packages."

@@ -1,4 +1,5 @@
 import * as path from "path";
+import { createHash } from "node:crypto";
 import { type PackageType, type Platform, type PlatformPathOverrides } from "../types/packages";
 
 export class PathSafetyError extends Error {
@@ -6,6 +7,16 @@ export class PathSafetyError extends Error {
     super(message);
     this.name = "PathSafetyError";
   }
+}
+
+export function resolveOpenCodeConfigRoot(globalRoot: string, environment: Readonly<Record<string, string | undefined>>): { readonly directory: string; readonly identity: string; readonly isDefault: boolean } {
+  const defaultRoot = path.resolve(globalRoot, ".config", "opencode");
+  const xdgRoot = environment.XDG_CONFIG_HOME?.trim();
+  const configured = environment.OPENCODE_CONFIG_DIR?.trim() || (xdgRoot ? path.join(xdgRoot, "opencode") : undefined);
+  if (configured && !path.isAbsolute(configured)) throw new PathSafetyError("OpenCode configuration directory override must be an absolute path.");
+  const directory = configured ? path.resolve(configured) : defaultRoot;
+  const normalize = (value: string) => process.platform === "win32" ? value.toLowerCase() : value;
+  return { directory, identity: createHash("sha256").update(normalize(directory)).digest("hex"), isDefault: normalize(directory) === normalize(defaultRoot) };
 }
 
 const defaultInstallRoots: Readonly<Record<Platform, Readonly<Record<PackageType, string>>>> = {
@@ -41,6 +52,14 @@ const defaultInstallRoots: Readonly<Record<Platform, Readonly<Record<PackageType
     hook: ".claude/hooks",
     rule: ".claude/rules"
   },
+  opencode: {
+    skill: ".opencode/skills",
+    agent: ".ai_marketplace/opencode/agents",
+    command: ".opencode/commands",
+    mcp: ".opencode/mcps",
+    hook: ".opencode/hooks",
+    rule: ".opencode/rules"
+  },
   "deepseek-harness": {
     skill: ".dsh/skills",
     command: ".ai_marketplace/deepseek-harness/bundles",
@@ -55,8 +74,10 @@ export function installRelativePath(
   platform: Platform,
   packageType: PackageType,
   packageId: string,
-  overrides: PlatformPathOverrides
+  overrides: PlatformPathOverrides,
+  scope: "workspace" | "global" | "cloud" = "workspace"
 ): string {
+  if (platform === "opencode" && packageType === "skill" && scope === "global") return safeJoinRelative(".config/opencode/skills", packageId);
   const base = safeJoinRelative(installRootRelativePath(platform, packageType, overrides), packageId);
   return platform === "claude" && isClaudeFlatFileType(packageType) ? `${base}.md` : base;
 }

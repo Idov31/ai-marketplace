@@ -12,6 +12,7 @@ Packages can target these AI vendors:
 | Cursor | `.cursor/` and `~/.cursor/` |
 | GitHub Copilot | `.github/` and `~/.copilot/` |
 | Claude Code | `.claude/` and `~/.claude.json` |
+| OpenCode V2 | `.opencode/` and `~/.config/opencode/` skills and agents; global MCP configuration |
 | DeepSeek Harness | `.dsh/` skills and rules, plus selected profile bundles |
 
 ## Supported package types
@@ -29,7 +30,7 @@ Packages can target these AI vendors:
 
 | Platform | Purpose |
 | --- | --- |
-| VS Code extension | Full marketplace interface for Codex, Cursor, GitHub Copilot, Claude Code, and DeepSeek Harness packages. |
+| VS Code extension | Marketplace interface for Codex, Cursor, GitHub Copilot, Claude Code, OpenCode, and DeepSeek Harness packages. |
 | Cursor | Runs the VS Code extension. |
 | Visual Studio 2022+ | Native VSIX with a WebView2 marketplace tool window and bundled x64/Arm64 runtime. |
 | Codex plugin | Dashboard and guided CLI for Codex packages. |
@@ -37,6 +38,12 @@ Packages can target these AI vendors:
 | DeepSeek Harness bundle | Native right Sidebar page and authenticated Host API for Harness packages. |
 
 The Codex and Claude plugins each manage only their own vendor's packages. VS Code and Cursor use the same extension.
+
+### OpenCode V2 packages
+
+OpenCode supports workspace and user-directory skills and agents, plus user-directory MCP packages. Agents use a platform-specific Markdown entrypoint and a Marketplace-owned discovery file. The global configuration directory is `OPENCODE_CONFIG_DIR`, then `XDG_CONFIG_HOME/opencode`, or `~/.config/opencode`; overrides must be absolute paths. MCP contributions use `opencode.json` in that directory. Marketplace does not edit JSONC and declines MCP changes when `opencode.jsonc` is present. Commands, hooks, rules, and cloud delivery are not available for OpenCode.
+
+If an OpenCode agent operation fails or the process stops unexpectedly, Marketplace restores its previous payload, discovery file, and installed state before the next operation or installed-state read. If the global configuration directory changes, restore the original environment before modifying or recovering an existing installation.
 
 ### DeepSeek Harness packages
 

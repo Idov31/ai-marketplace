@@ -128,6 +128,7 @@ function isInstalledPackage(value: unknown): value is InstalledPackage {
     && (record.qualifiedName === undefined || typeof record.qualifiedName === "string")
     && (record.group === undefined || typeof record.group === "string")
     && (record.managedConfig === undefined || isManagedConfigContribution(record.managedConfig))
+    && (record.openCodeConfigRoot === undefined || (typeof record.openCodeConfigRoot === "string" && /^[0-9a-f]{64}$/.test(record.openCodeConfigRoot)))
     && (record.managedPayloadPath === undefined || typeof record.managedPayloadPath === "string")
     && (record.harnessBundle === undefined || isHarnessBundle(record.harnessBundle))
     && (record.harnessProfile === undefined || (typeof record.harnessProfile === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(record.harnessProfile)))
@@ -175,6 +176,9 @@ function isManagedConfigContribution(value: unknown): boolean {
   }
   if (value.kind === "hook") {
     return isPlainRecord(value.hooks) && Object.values(value.hooks).every(Array.isArray);
+  }
+  if (value.kind === "opencode-agent") {
+    return typeof value.configPath === "string" && typeof value.entrypoint === "string" && typeof value.contentSha256 === "string" && /^[0-9a-f]{64}$/.test(value.contentSha256);
   }
   if (value.kind === "codex-agent") {
     return typeof value.configPath === "string"

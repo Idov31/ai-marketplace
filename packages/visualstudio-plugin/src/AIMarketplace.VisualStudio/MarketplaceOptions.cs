@@ -10,7 +10,8 @@ public enum PackagePlatform
     Codex,
     Cursor,
     GitHubCopilot,
-    Claude
+    Claude,
+    OpenCode
 }
 
 public sealed class MarketplaceOptions : DialogPage
@@ -33,6 +34,7 @@ public sealed class MarketplaceOptions : DialogPage
         PackagePlatform.Cursor => "cursor",
         PackagePlatform.GitHubCopilot => "github-copilot",
         PackagePlatform.Claude => "claude",
+        PackagePlatform.OpenCode => "opencode",
         _ => "codex"
     };
 

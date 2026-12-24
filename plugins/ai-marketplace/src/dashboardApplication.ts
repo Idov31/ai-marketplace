@@ -12,6 +12,7 @@ import {
   offloadRelativePath,
   packageIdentity,
   planPackageMigrations,
+  safeJoinRelative,
   stateRelativePath,
   uninstallTargetPaths,
   type DashboardAffectedPath,
@@ -386,6 +387,15 @@ function installedPlanItem(action: DashboardLifecycleAction, installed: Installe
 function pathsForMutation(action: DashboardLifecycleAction, pkg: MarketplacePackage | undefined, installed: InstalledPackage | undefined, config: MarketplaceConfig, platform: Platform, requestedScope?: DashboardScope): readonly DashboardAffectedPath[] {
   const scope = (pkg?.manifest.type === "mcp" ? "global" : requestedScope ?? installed?.scope ?? "workspace") as DashboardScope;
   const state: DashboardAffectedPath = { scope, path: stateRelativePath(), effect: "state" };
+  const finish = (paths: readonly DashboardAffectedPath[]): readonly DashboardAffectedPath[] => {
+    if (platform !== "opencode" || (pkg?.manifest.type ?? installed?.type) !== "agent" || scope === "cloud") return paths;
+    const journal: DashboardAffectedPath = { scope, path: ".ai_marketplace/opencode-agent-journal.json", effect: "state" };
+    const id = pkg?.manifest.id ?? installed!.id;
+    const discovery = safeJoinRelative(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${id}.md`);
+    const offloaded = installed?.installedPath.startsWith(".offload/") ?? false;
+    const effect = action === "offload" ? "delete" : action === "install" || action === "hotload" || ((action === "update" || action === "revert") && !offloaded) ? "write" : undefined;
+    return [...paths, ...(effect ? [{ scope, path: discovery, effect } as DashboardAffectedPath] : []), journal];
+  };
   if (pkg?.manifest.type === "mcp" || installed?.type === "mcp") {
     const destinationPayload = pkg ? mcpPayloadRelativePath(platform, pkg.source.id, pkg.manifest.id) : installed?.managedPayloadPath;
     const paths: DashboardAffectedPath[] = [{ scope: "global", path: mcpConfigRelativePath(platform), effect: "config" }];
@@ -400,19 +410,19 @@ function pathsForMutation(action: DashboardLifecycleAction, pkg: MarketplacePack
     paths.push({ scope: "global", path: stateRelativePath(), effect: "state" });
     return paths;
   }
-  if (action === "install") return scope === "cloud" ? [{ scope, path: stateRelativePath(), effect: "state" }] : [{ scope, path: installRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id, config.platformPathOverrides), effect: "write" }, state];
-  if (action === "uninstall") return [...uninstallTargetPaths(installed!, config).map((path): DashboardAffectedPath => ({ scope, path, effect: "delete" })), state];
+  if (action === "install") return finish(scope === "cloud" ? [{ scope, path: stateRelativePath(), effect: "state" }] : [{ scope, path: installRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id, config.platformPathOverrides, scope), effect: "write" }, state]);
+  if (action === "uninstall") return finish([...uninstallTargetPaths(installed!, config).map((path): DashboardAffectedPath => ({ scope, path, effect: "delete" })), state]);
   if (action === "migrate") {
     const target = installed!.installedPath.startsWith(".offload/")
       ? offloadRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id)
-      : installed!.scope === "cloud" ? installed!.installedPath : installRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id, config.platformPathOverrides);
+      : installed!.scope === "cloud" ? installed!.installedPath : installRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id, config.platformPathOverrides, scope);
     return [{ scope, path: installed!.installedPath, effect: "move-from" }, { scope, path: target, effect: "write" }, { scope, path: ".ai_marketplace/migration-journal.json", effect: "state" }, state];
   }
   if (action === "hotload" || action === "offload") {
-    const destination = action === "hotload" ? installRelativePath(platform, installed!.type, installed!.id, config.platformPathOverrides) : offloadRelativePath(platform, installed!.type, installed!.id);
-    return [{ scope, path: installed!.installedPath, effect: "move-from" }, { scope, path: destination, effect: "move-to" }, state];
+    const destination = action === "hotload" ? installRelativePath(platform, installed!.type, installed!.id, config.platformPathOverrides, scope) : offloadRelativePath(platform, installed!.type, installed!.id);
+    return finish([{ scope, path: installed!.installedPath, effect: "move-from" }, { scope, path: destination, effect: "move-to" }, state]);
   }
-  return [{ scope, path: installed!.installedPath, effect: "write" }, state];
+  return finish([{ scope, path: installed!.installedPath, effect: "write" }, state]);
 }
 
 function chooseInstallScope(pkg: MarketplacePackage, requested: DashboardScope | undefined, supportedScopes: readonly DashboardScope[]): DashboardScope {

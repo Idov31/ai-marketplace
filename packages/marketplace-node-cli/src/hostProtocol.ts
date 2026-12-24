@@ -16,7 +16,7 @@ export interface HostInitializeRequest {
   readonly extensionVersion: string;
   readonly workspaceRoot?: string;
   readonly userRoot: string;
-  readonly platform: "codex" | "cursor" | "github-copilot" | "claude";
+  readonly platform: "codex" | "cursor" | "github-copilot" | "claude" | "opencode";
   readonly capabilities: readonly ("credentials" | "configuration" | "notifications" | "external-links")[];
 }
 
@@ -242,7 +242,7 @@ export function validateInitializeRequest(value: unknown): HostInitializeRequest
     || typeof value.extensionVersion !== "string" || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(value.extensionVersion)
     || (value.workspaceRoot !== undefined && typeof value.workspaceRoot !== "string")
     || typeof value.userRoot !== "string"
-    || !["codex", "cursor", "github-copilot", "claude"].includes(String(value.platform))
+    || !["codex", "cursor", "github-copilot", "claude", "opencode"].includes(String(value.platform))
     || !Array.isArray(value.capabilities)
     || !value.capabilities.every((item) => ["credentials", "configuration", "notifications", "external-links"].includes(String(item)))) {
     throw new Error("Host initialize request is invalid or incompatible.");

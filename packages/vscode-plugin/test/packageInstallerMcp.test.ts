@@ -113,6 +113,35 @@ moduleLoader._load = function loadWithVscodeMock(request: string, parent: unknow
 };
 
 describe("PackageInstaller MCP installs", () => {
+  it("blocks discovery for a scope whose recovery journal is invalid", async () => {
+    const { installer, fs } = await createInstaller();
+    fs.putWorkspaceText(".ai_marketplace/opencode-agent-journal.json", "{}");
+    let called = false;
+    await assert.rejects(() => installer.withRecoveredScope("workspace", async () => { called = true; }), /Invalid OpenCode agent recovery journal/);
+    assert.equal(called, false);
+    await installer.withRecoveredScope("global", async (installed) => { assert.deepEqual(installed, []); called = true; });
+    assert.equal(called, true);
+  });
+  it("uses the custom OpenCode configuration root and preserves its identity", async () => {
+    const previous = process.env.OPENCODE_CONFIG_DIR;
+    const customRoot = path.join(os.homedir(), "opencode-custom-test");
+    assert.ok(path.isAbsolute(customRoot));
+    process.env.OPENCODE_CONFIG_DIR = customRoot;
+    try {
+      const { installer, fs } = await createInstaller();
+      const original = mcpPackage();
+      const pkg = { ...original, manifest: { ...original.manifest, platforms: [...original.manifest.platforms, "opencode" as const] } };
+      const installed = await installer.install(pkg, "opencode", "global");
+      const written = fs.files.get(normalize(path.win32.join(customRoot, "opencode.json")));
+      assert.ok(written);
+      assert.ok(installed.openCodeConfigRoot);
+      assert.ok(JSON.parse(Buffer.from(written).toString("utf8")).mcp.servers["my-mcp"]);
+      await installer.uninstall(installed);
+    } finally {
+      if (previous === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+      else process.env.OPENCODE_CONFIG_DIR = previous;
+    }
+  });
   it("creates Codex config and records a global install", async () => {
     const { installer, fs, runner } = await createInstaller();
     const installed = await installer.install(mcpPackage(), "codex", "workspace");
@@ -165,6 +194,35 @@ describe("PackageInstaller MCP installs", () => {
     fs.files.delete(homePath(".codex/config.toml"));
     await installer.uninstall(codex);
     assert.equal(fs.text(".codex/config.toml"), undefined);
+  });
+
+  it("preserves unrelated MCP configuration edits made by the uninstall script", async () => {
+    let fs: FakeFileSystem;
+    class EditingRunner extends FakeMcpScriptRunner {
+      public override async run(request: McpScriptRequest): Promise<void> {
+        await super.run(request);
+        if (request.action === "uninstall") {
+          const config = JSON.parse(fs.text(".copilot/mcp-config.json") ?? "{}");
+          config.mcpServers.addedByScript = { command: "node" };
+          config.changedByScript = true;
+          fs.putText(".copilot/mcp-config.json", JSON.stringify(config));
+        }
+      }
+    }
+    const runner = new EditingRunner();
+    const fixture = await createInstaller(async () => files(), runner);
+    fs = fixture.fs;
+    const installed = await fixture.installer.install(mcpPackage(), "github-copilot", "global");
+    await fixture.installer.uninstall(installed);
+    assert.deepEqual(JSON.parse(fs.text(".copilot/mcp-config.json") ?? "{}"), { mcpServers: { addedByScript: { command: "node" } }, changedByScript: true });
+  });
+
+  it("checks MCP ownership before running the uninstall script", async () => {
+    const { installer, fs, runner } = await createInstaller();
+    const installed = await installer.install(mcpPackage(), "github-copilot", "global");
+    fs.putText(".copilot/mcp-config.json", JSON.stringify({ mcpServers: { "my-mcp": { command: "changed" } } }));
+    await assert.rejects(() => installer.uninstall(installed), /changed outside AI Marketplace/);
+    assert.equal(runner.requests.filter((request) => request.action === "uninstall").length, 0);
   });
 
   it("aborts before config and state mutation when install.py fails", async () => {
