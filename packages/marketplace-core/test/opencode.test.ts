@@ -34,6 +34,34 @@ function pkg(): MarketplacePackage {
 const files: PackageFile[] = [{ relativePath: "example.toml", content: Buffer.from("name = 'example'") }, { relativePath: "opencode.md", content: Buffer.from("resources: {{packageRoot}}") }];
 
 describe("OpenCode support", () => {
+  it("validates all entrypoints before filtering Harness-only files for install, update and revert", async () => {
+    const storage = new MemoryStorage();
+    const mixed = { ...pkg(), manifest: { ...pkg().manifest, entrypoint: "package.json", platformEntrypoints: { opencode: "opencode.md" } }, sourceRevision: "a".repeat(40) };
+    const payload = [{ relativePath: "package.json", content: Buffer.from('{"dsh":{"bundle":true}}') }, files[1]];
+    const installer = new PackageInstaller(storage, config, async () => payload);
+    const installed = await installer.install(mixed, "opencode", "workspace");
+    const updated = await installer.updateInstalled(mixed, installed);
+    await installer.revertInstalled(mixed, updated, mixed.sourceRevision);
+    assert.equal(await storage.exists("workspace", ".ai_marketplace/opencode/agents/example/package.json"), false);
+    assert.equal(await storage.exists("workspace", ".opencode/agents/example.md"), true);
+  });
+  it("allows other declared entrypoints in Claude flat packages but rejects companion resources", async () => {
+    const mixed = { ...pkg(), manifest: { ...pkg().manifest, platforms: ["codex", "claude"] as const, platformEntrypoints: { claude: "agent.md" } } };
+    const payload = [files[0], { relativePath: "agent.md", content: Buffer.from("Claude agent") }];
+    const storage = new MemoryStorage();
+    const installer = new PackageInstaller(storage, config, async () => payload);
+    await installer.install(mixed, "claude", "workspace");
+    assert.equal(Buffer.from((await storage.readFile("workspace", ".claude/agents/example.md"))!).toString(), "Claude agent");
+    await assert.rejects(() => new PackageInstaller(new MemoryStorage(), config, async () => [...payload, { relativePath: "extra.txt", content: Buffer.from("extra") }]).install(mixed, "claude", "workspace"), /only its Markdown entrypoint/);
+  });
+  it("reads an unaffected scope when another scope has an invalid recovery journal", async () => {
+    const storage = new MemoryStorage();
+    const installer = new PackageInstaller(storage, config, async () => files);
+    await installer.install(pkg(), "opencode", "global");
+    await storage.writeFile("workspace", ".ai_marketplace/opencode-agent-journal.json", Buffer.from("{}"));
+    await assert.rejects(() => installer.listInstalledScope("workspace"), /Invalid OpenCode agent recovery journal/);
+    assert.equal((await installer.listInstalledScope("global"))[0]?.id, "example");
+  });
   it("keeps the committed installation if journal cleanup reports failure after deleting the journal", async () => {
     const storage = new MemoryStorage();
     storage.failAfter = { operation: "remove", path: ".ai_marketplace/opencode-agent-journal.json" };

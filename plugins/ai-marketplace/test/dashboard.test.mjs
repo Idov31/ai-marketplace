@@ -39,6 +39,15 @@ test("dashboard application stores exact plans and rejects stale or expired appl
   await assert.rejects(fixture.application.applyPlan(expiring.planId), (error) => error instanceof DashboardApplicationError && error.code === "EXPIRED_PLAN");
 });
 
+test("global OpenCode skill plans show the path used by install and hotload", async () => {
+  const fixture = await applicationFixture({ opencode: true });
+  const plan = await fixture.application.createPlan({ action: "install", identities: ["default:@team/demo"], scope: "global" });
+  assert.equal(plan.items[0].paths[0].path, ".config/opencode/skills/demo");
+  fixture.installed.push({ ...installed("demo", "global"), platform: "opencode", installedPath: ".offload/opencode/skills/demo" });
+  const hotload = await fixture.application.createPlan({ action: "hotload", identities: ["default:@team/demo"], scope: "global" });
+  assert.equal(hotload.items[0].paths.find((path) => path.effect === "move-to").path, ".config/opencode/skills/demo");
+});
+
 test("dashboard application expands group, sync, and configuration changes into server plans", async () => {
   const fixture = await applicationFixture();
   const group = await fixture.application.createPlan({ action: "install-group", group: "team", scope: "global" });
@@ -240,7 +249,8 @@ async function waitForRejection(action, timeoutMs) {
 async function applicationFixture(options = {}) {
   let now = Date.parse("2026-08-08T00:00:00.000Z");
   const installedState = [];
-  const basePackage = pkg("demo", options.defaultPackage ? ["default"] : ["demo"]);
+  const initialPackage = pkg("demo", options.defaultPackage ? ["default"] : ["demo"]);
+  const basePackage = options.opencode ? { ...initialPackage, manifest: { ...initialPackage.manifest, platforms: ["opencode"] } } : initialPackage;
   const catalog = [options.migration
     ? { ...pkg("new"), manifest: { ...pkg("new").manifest, migrations: [{ from: { name: "@team/old" } }] } }
     : options.mcp
@@ -265,7 +275,7 @@ async function applicationFixture(options = {}) {
     plan: async (request) => ({ identity: request.action, summary: request.action, changes: [{ field: "autoUpdate", before: false, after: request.autoUpdate ?? false }], nextValue: request }),
     apply: async (request) => { if (request.action === "set-preferences") configurationState.preferences = { autoUpdate: request.autoUpdate, autoInstallGroups: request.autoInstallGroups }; configurationState.revision = `${configurationState.revision}-next`; }
   };
-  const dependencies = { service, marketplaceConfig: () => config(), configuration, refreshCatalog: async () => ({ packages: catalog, warnings: [] }), withOperationLock: async (_roots, action) => action(), now: () => new Date(now), planId: () => `plan-${now}` };
+  const dependencies = { service, marketplaceConfig: () => options.opencode ? { ...config(), defaultPlatform: "opencode" } : config(), ...(options.opencode ? { platform: "opencode" } : {}), configuration, refreshCatalog: async () => ({ packages: catalog, warnings: [] }), withOperationLock: async (_roots, action) => action(), now: () => new Date(now), planId: () => `plan-${now}` };
   const application = new DashboardApplication(dependencies);
   return { application, dependencies, installed: installedState, configurationState, advance: (ms) => { now += ms; } };
 }

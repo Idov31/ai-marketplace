@@ -28,6 +28,14 @@ export class PackageInstaller extends CorePackageInstaller {
     return this.withLock(["workspace", "global"], () => super.listInstalled());
   }
 
+  public override listInstalledScope(scope: "workspace" | "global"): Promise<readonly InstalledPackage[]> {
+    return this.withLock([scope], () => super.listInstalledScope(scope));
+  }
+
+  public withRecoveredScope<T>(scope: "workspace" | "global", action: (installed: readonly InstalledPackage[]) => Promise<T>): Promise<T> {
+    return this.withLock([scope], async () => action(await super.listInstalledScope(scope)));
+  }
+
   public override install(pkg: MarketplacePackage, platform: Platform, scope: InstallScope): Promise<InstalledPackage> {
     return this.withLock([effectiveScope(pkg, scope)], () => super.install(pkg, platform, scope));
   }

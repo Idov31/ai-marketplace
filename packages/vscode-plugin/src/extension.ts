@@ -17,6 +17,7 @@ import { mcpConfigRelativePath } from "./services/mcpConfig";
 import { defaultPackageInstallPlans } from "./services/defaultPackages";
 import { autoInstallGroupPlans, collectPackageGroups, planGroupInstall, type GroupInstallScope } from "./services/groupInstall";
 import { discoverInstalledPackages, type AutoDiscoveryDirectoryEntry, type AutoDiscoveryFileSystem } from "./services/autoDiscovery";
+import { VscodeMarketplaceStorage } from "./services/vscodeStorage";
 import { type InstallScope, type InstalledPackage, type MarketplaceAction, type MarketplacePackage, platforms, type Platform } from "./types/packages";
 import { MarketplaceWebview, type BulkPackageAction, type PackageActionOptions } from "./ui/marketplaceWebview";
 import { cloudInstallPath, installRelativePath, offloadRelativePath, planPackageMigrations, repositoryIdentity, repositoryProviders, resolveOpenCodeConfigRoot, type RepositoryConfig, type RepositoryCredentialKind, type RepositoryProvider } from "@ai-marketplace/core";
@@ -1244,23 +1245,30 @@ async function applyAutoDiscovery(config: ReturnType<typeof readMarketplaceConfi
   let discoveredCount = 0;
 
   for (const { scope, root } of roots) {
-    const stateStore = new InstalledStateStore(root);
-    const discovered = await discoverInstalledPackages({
-      config,
-      catalog: catalogCache,
-      existing: [...existing],
-      scope,
-      fileSystem: vscodeAutoDiscoveryFileSystem(root, scope),
-      ...(scope === "global" ? { openCodeConfigRoot: resolveOpenCodeConfigRoot(os.homedir(), process.env).identity } : {}),
-      now: () => new Date().toISOString(),
-      log
-    });
+    const installer = new PackageInstaller(workspaceFolder?.uri ?? root, config, async () => []);
+    try {
+      await installer.withRecoveredScope(scope, async () => {
+        const stateStore = new InstalledStateStore(root);
+        const discovered = await discoverInstalledPackages({
+          config,
+          catalog: catalogCache,
+          existing: [...existing],
+          scope,
+          fileSystem: vscodeAutoDiscoveryFileSystem(root, scope),
+          ...(scope === "global" ? { openCodeConfigRoot: resolveOpenCodeConfigRoot(os.homedir(), process.env).identity } : {}),
+          now: () => new Date().toISOString(),
+          log
+        });
 
-    for (const pkg of discovered) {
-      await stateStore.upsert(pkg);
-      existing.push(pkg);
-      discoveredCount += 1;
-      log(`Auto-discovered ${pkg.id} (${pkg.platform}, ${pkg.scope}) at ${pkg.installedPath}.`);
+        for (const pkg of discovered) {
+          await stateStore.upsert(pkg);
+          existing.push(pkg);
+          discoveredCount += 1;
+          log(`Auto-discovered ${pkg.id} (${pkg.platform}, ${pkg.scope}) at ${pkg.installedPath}.`);
+        }
+      });
+    } catch (error) {
+      log(`Skipping ${scope} auto-discovery: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -1300,27 +1308,25 @@ async function readAllInstalledPackages(): Promise<readonly InstalledPackage[]> 
   const packages: InstalledPackage[] = [];
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
   const config = tryReadMarketplaceConfig();
-  if (config) {
+  const roots: { scope: "workspace" | "global"; root: vscode.Uri }[] = [
+    ...(workspaceFolder ? [{ scope: "workspace" as const, root: workspaceFolder.uri }] : []),
+    { scope: "global", root: vscode.Uri.file(os.homedir()) }
+  ];
+  for (const { scope, root } of roots) {
     try {
-      const root = workspaceFolder?.uri ?? vscode.Uri.file(os.homedir());
-      const installer = new PackageInstaller(root, config, async () => []);
-      const installed = await installer.listInstalled();
-      return workspaceFolder ? installed : installed.filter((item) => item.scope === "global");
+      if (config) {
+        const installer = new PackageInstaller(workspaceFolder?.uri ?? root, config, async () => []);
+        packages.push(...await installer.listInstalledScope(scope));
+      } else {
+        const storage = new VscodeMarketplaceStorage(workspaceFolder?.uri ?? root);
+        await storage.withOperationLock([scope], async () => {
+          if (await storage.exists(scope, ".ai_marketplace/opencode-agent-journal.json") || await storage.exists(scope, ".ai_marketplace/migration-journal.json")) throw new Error("Recovery requires valid marketplace configuration.");
+          packages.push(...(await new InstalledStateStore(root).read()).packages);
+        });
+      }
     } catch (error) {
-      log(`Failed to recover AI Marketplace installed state: ${error instanceof Error ? error.message : String(error)}`);
+      log(`Failed to recover ${scope} AI Marketplace installed state: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }
-  if (workspaceFolder) {
-    try {
-      packages.push(...(await new InstalledStateStore(workspaceFolder.uri).read()).packages);
-    } catch (error) {
-      log(`Failed to read workspace AI Marketplace installed state: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  try {
-    packages.push(...(await new InstalledStateStore(vscode.Uri.file(os.homedir())).read()).packages);
-  } catch (error) {
-    log(`Failed to read user AI Marketplace installed state: ${error instanceof Error ? error.message : String(error)}`);
   }
   return packages;
 }

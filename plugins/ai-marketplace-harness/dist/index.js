@@ -10254,13 +10254,12 @@ var require_packageInstaller = __commonJS({
         this.harnessProfileManager = harnessProfileManager;
       }
       async listInstalled() {
-        await this.recoverOpenCodeAgent("workspace");
-        await this.recoverOpenCodeAgent("global");
-        await this.recoverMigration("workspace");
-        await this.recoverMigration("global");
-        const workspace = await this.stateStore("workspace").read();
-        const global = await this.stateStore("global").read();
-        return [...workspace.packages, ...global.packages];
+        return [...await this.listInstalledScope("workspace"), ...await this.listInstalledScope("global")];
+      }
+      async listInstalledScope(scope) {
+        await this.recoverOpenCodeAgent(scope);
+        await this.recoverMigration(scope);
+        return (await this.stateStore(scope).read()).packages;
       }
       async install(pkg, platform, scope) {
         await this.recoverOpenCodeAgent(pkg.manifest.type === "mcp" ? "global" : scope);
@@ -10293,8 +10292,9 @@ var require_packageInstaller = __commonJS({
         let managedConfig;
         if (scope !== "cloud") {
           await this.assertNoInstallCollision(pkg, platform, scope, installPath);
-          const files = (0, packageFiles_1.filterPackageFilesForPlatform)(await this.fetchFiles(pkg), platform);
-          this.assertEntrypoints(pkg, files);
+          const downloaded = await this.fetchFiles(pkg);
+          this.assertEntrypoints(pkg, downloaded);
+          const files = (0, packageFiles_1.filterPackageFilesForPlatform)(downloaded, platform);
           if (platform === "opencode" && pkg.manifest.type === "agent") {
             managedConfig = await this.openCodeAgentContribution(pkg, scope, installPath, files);
             await this.assertOpenCodeAgentAvailable(pkg, scope, managedConfig);
@@ -10483,8 +10483,9 @@ var require_packageInstaller = __commonJS({
           updated = isOffloaded2(installed) ? await this.updateOffloadedClaudeHook(pkg, installed) : await this.installClaudeHook(pkg, installed.scope, installed.installedAt, installed, false);
         } else {
           if (installed.scope !== "cloud") {
-            const files = (0, packageFiles_1.filterPackageFilesForPlatform)(await this.fetchFiles(pkg), installed.platform);
-            this.assertEntrypoints(pkg, files);
+            const downloaded = await this.fetchFiles(pkg);
+            this.assertEntrypoints(pkg, downloaded);
+            const files = (0, packageFiles_1.filterPackageFilesForPlatform)(downloaded, installed.platform);
             if (installed.platform === "deepseek-harness" && (installed.type === "skill" || installed.type === "rule")) {
               this.assertHarnessDocument(pkg, files);
               if (installed.type === "rule")
@@ -11198,7 +11199,8 @@ var require_packageInstaller = __commonJS({
         if (!entrypoint) {
           throw new Error(`Claude package '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
         }
-        if (payloadFiles.some((file) => file !== entrypoint)) {
+        const entrypoints = /* @__PURE__ */ new Set([pkg.manifest.entrypoint, ...Object.values(pkg.manifest.platformEntrypoints ?? {})]);
+        if (payloadFiles.some((file) => !entrypoints.has(file.relativePath))) {
           throw new Error(`Claude ${pkg.manifest.type} package '${pkg.manifest.id}' must contain only its Markdown entrypoint.`);
         }
         await this.deleteRelativeDirectory(scope, installPath);
@@ -15050,13 +15052,12 @@ var PackageInstaller = class {
   mcpScriptRunner;
   harnessProfileManager;
   async listInstalled() {
-    await this.recoverOpenCodeAgent("workspace");
-    await this.recoverOpenCodeAgent("global");
-    await this.recoverMigration("workspace");
-    await this.recoverMigration("global");
-    const workspace = await this.stateStore("workspace").read();
-    const global = await this.stateStore("global").read();
-    return [...workspace.packages, ...global.packages];
+    return [...await this.listInstalledScope("workspace"), ...await this.listInstalledScope("global")];
+  }
+  async listInstalledScope(scope) {
+    await this.recoverOpenCodeAgent(scope);
+    await this.recoverMigration(scope);
+    return (await this.stateStore(scope).read()).packages;
   }
   async install(pkg, platform, scope) {
     await this.recoverOpenCodeAgent(pkg.manifest.type === "mcp" ? "global" : scope);
@@ -15085,8 +15086,9 @@ var PackageInstaller = class {
     let managedConfig;
     if (scope !== "cloud") {
       await this.assertNoInstallCollision(pkg, platform, scope, installPath);
-      const files = filterPackageFilesForPlatform(await this.fetchFiles(pkg), platform);
-      this.assertEntrypoints(pkg, files);
+      const downloaded = await this.fetchFiles(pkg);
+      this.assertEntrypoints(pkg, downloaded);
+      const files = filterPackageFilesForPlatform(downloaded, platform);
       if (platform === "opencode" && pkg.manifest.type === "agent") {
         managedConfig = await this.openCodeAgentContribution(pkg, scope, installPath, files);
         await this.assertOpenCodeAgentAvailable(pkg, scope, managedConfig);
@@ -15266,8 +15268,9 @@ var PackageInstaller = class {
       updated = isOffloaded(installed) ? await this.updateOffloadedClaudeHook(pkg, installed) : await this.installClaudeHook(pkg, installed.scope, installed.installedAt, installed, false);
     } else {
       if (installed.scope !== "cloud") {
-        const files = filterPackageFilesForPlatform(await this.fetchFiles(pkg), installed.platform);
-        this.assertEntrypoints(pkg, files);
+        const downloaded = await this.fetchFiles(pkg);
+        this.assertEntrypoints(pkg, downloaded);
+        const files = filterPackageFilesForPlatform(downloaded, installed.platform);
         if (installed.platform === "deepseek-harness" && (installed.type === "skill" || installed.type === "rule")) {
           this.assertHarnessDocument(pkg, files);
           if (installed.type === "rule") await this.harnessProfileManager?.ensureBridge(installed.harnessProfile ?? "web");
@@ -15931,7 +15934,8 @@ var PackageInstaller = class {
     if (!entrypoint) {
       throw new Error(`Claude package '${pkg.manifest.id}' is missing entrypoint '${pkg.manifest.entrypoint}'.`);
     }
-    if (payloadFiles.some((file) => file !== entrypoint)) {
+    const entrypoints = /* @__PURE__ */ new Set([pkg.manifest.entrypoint, ...Object.values(pkg.manifest.platformEntrypoints ?? {})]);
+    if (payloadFiles.some((file) => !entrypoints.has(file.relativePath))) {
       throw new Error(`Claude ${pkg.manifest.type} package '${pkg.manifest.id}' must contain only its Markdown entrypoint.`);
     }
     await this.deleteRelativeDirectory(scope, installPath);
@@ -17319,11 +17323,11 @@ var NodeMarketplaceStorage = class {
           await this.safeTarget(scope, `${toRelativePath}/${file.relativePath}`, true);
           await writeFile(destination, file.content, { flag: "wx", mode: 384 });
         }
-        await this.remove(scope, fromRelativePath);
       } catch (failure) {
         await this.remove(scope, toRelativePath).catch(() => void 0);
         throw failure;
       }
+      await this.remove(scope, fromRelativePath);
     }
   }
   async remove(scope, relativePath) {

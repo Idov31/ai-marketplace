@@ -113,6 +113,15 @@ moduleLoader._load = function loadWithVscodeMock(request: string, parent: unknow
 };
 
 describe("PackageInstaller MCP installs", () => {
+  it("blocks discovery for a scope whose recovery journal is invalid", async () => {
+    const { installer, fs } = await createInstaller();
+    fs.putWorkspaceText(".ai_marketplace/opencode-agent-journal.json", "{}");
+    let called = false;
+    await assert.rejects(() => installer.withRecoveredScope("workspace", async () => { called = true; }), /Invalid OpenCode agent recovery journal/);
+    assert.equal(called, false);
+    await installer.withRecoveredScope("global", async (installed) => { assert.deepEqual(installed, []); called = true; });
+    assert.equal(called, true);
+  });
   it("uses the custom OpenCode configuration root and preserves its identity", async () => {
     const previous = process.env.OPENCODE_CONFIG_DIR;
     const customRoot = path.join(os.homedir(), "opencode-custom-test");

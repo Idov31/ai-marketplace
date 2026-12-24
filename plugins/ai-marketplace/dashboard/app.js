@@ -131,7 +131,7 @@ async function loadModel(options = {}) {
 }
 
 function assertDashboardModel(model) {
-  if (model?.schemaVersion !== 1 || !["codex", "cursor", "github-copilot", "claude"].includes(model.platform) || model.tab !== state.view || !Array.isArray(model.rows)) {
+  if (model?.schemaVersion !== 1 || !["codex", "cursor", "github-copilot", "claude", "opencode"].includes(model.platform) || model.tab !== state.view || !Array.isArray(model.rows)) {
     throw new Error("Server returned an unsupported dashboard model.");
   }
 }

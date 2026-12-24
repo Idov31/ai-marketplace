@@ -400,16 +400,16 @@ function pathsForMutation(action: DashboardLifecycleAction, pkg: MarketplacePack
     paths.push({ scope: "global", path: stateRelativePath(), effect: "state" });
     return paths;
   }
-  if (action === "install") return scope === "cloud" ? [{ scope, path: stateRelativePath(), effect: "state" }] : [{ scope, path: installRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id, config.platformPathOverrides), effect: "write" }, state];
+  if (action === "install") return scope === "cloud" ? [{ scope, path: stateRelativePath(), effect: "state" }] : [{ scope, path: installRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id, config.platformPathOverrides, scope), effect: "write" }, state];
   if (action === "uninstall") return [...uninstallTargetPaths(installed!, config).map((path): DashboardAffectedPath => ({ scope, path, effect: "delete" })), state];
   if (action === "migrate") {
     const target = installed!.installedPath.startsWith(".offload/")
       ? offloadRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id)
-      : installed!.scope === "cloud" ? installed!.installedPath : installRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id, config.platformPathOverrides);
+      : installed!.scope === "cloud" ? installed!.installedPath : installRelativePath(platform, pkg!.manifest.type, pkg!.manifest.id, config.platformPathOverrides, scope);
     return [{ scope, path: installed!.installedPath, effect: "move-from" }, { scope, path: target, effect: "write" }, { scope, path: ".ai_marketplace/migration-journal.json", effect: "state" }, state];
   }
   if (action === "hotload" || action === "offload") {
-    const destination = action === "hotload" ? installRelativePath(platform, installed!.type, installed!.id, config.platformPathOverrides) : offloadRelativePath(platform, installed!.type, installed!.id);
+    const destination = action === "hotload" ? installRelativePath(platform, installed!.type, installed!.id, config.platformPathOverrides, scope) : offloadRelativePath(platform, installed!.type, installed!.id);
     return [{ scope, path: installed!.installedPath, effect: "move-from" }, { scope, path: destination, effect: "move-to" }, state];
   }
   return [{ scope, path: installed!.installedPath, effect: "write" }, state];
