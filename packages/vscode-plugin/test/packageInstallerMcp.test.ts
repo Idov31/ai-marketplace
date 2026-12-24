@@ -196,6 +196,35 @@ describe("PackageInstaller MCP installs", () => {
     assert.equal(fs.text(".codex/config.toml"), undefined);
   });
 
+  it("preserves unrelated MCP configuration edits made by the uninstall script", async () => {
+    let fs: FakeFileSystem;
+    class EditingRunner extends FakeMcpScriptRunner {
+      public override async run(request: McpScriptRequest): Promise<void> {
+        await super.run(request);
+        if (request.action === "uninstall") {
+          const config = JSON.parse(fs.text(".copilot/mcp-config.json") ?? "{}");
+          config.mcpServers.addedByScript = { command: "node" };
+          config.changedByScript = true;
+          fs.putText(".copilot/mcp-config.json", JSON.stringify(config));
+        }
+      }
+    }
+    const runner = new EditingRunner();
+    const fixture = await createInstaller(async () => files(), runner);
+    fs = fixture.fs;
+    const installed = await fixture.installer.install(mcpPackage(), "github-copilot", "global");
+    await fixture.installer.uninstall(installed);
+    assert.deepEqual(JSON.parse(fs.text(".copilot/mcp-config.json") ?? "{}"), { mcpServers: { addedByScript: { command: "node" } }, changedByScript: true });
+  });
+
+  it("checks MCP ownership before running the uninstall script", async () => {
+    const { installer, fs, runner } = await createInstaller();
+    const installed = await installer.install(mcpPackage(), "github-copilot", "global");
+    fs.putText(".copilot/mcp-config.json", JSON.stringify({ mcpServers: { "my-mcp": { command: "changed" } } }));
+    await assert.rejects(() => installer.uninstall(installed), /changed outside AI Marketplace/);
+    assert.equal(runner.requests.filter((request) => request.action === "uninstall").length, 0);
+  });
+
   it("aborts before config and state mutation when install.py fails", async () => {
     const runner = new FakeMcpScriptRunner();
     runner.failAction = "install";

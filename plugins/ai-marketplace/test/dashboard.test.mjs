@@ -48,6 +48,25 @@ test("global OpenCode skill plans show the path used by install and hotload", as
   assert.equal(hotload.items[0].paths.find((path) => path.effect === "move-to").path, ".config/opencode/skills/demo");
 });
 
+test("OpenCode agent plans disclose discovery and recovery journal paths", async () => {
+  for (const scope of ["workspace", "global"]) {
+    const fixture = await applicationFixture({ opencode: true, agent: true });
+    const discovery = scope === "global" ? ".config/opencode/agents/demo.md" : ".opencode/agents/demo.md";
+    const journal = ".ai_marketplace/opencode-agent-journal.json";
+    const install = await fixture.application.createPlan({ action: "install", identities: ["default:@team/demo"], scope });
+    assert.ok(install.items[0].paths.some((path) => path.path === discovery && path.effect === "write"));
+    assert.ok(install.items[0].paths.some((path) => path.path === journal));
+    fixture.installed.push({ ...installed("demo", scope), platform: "opencode", type: "agent", installedPath: ".ai_marketplace/opencode/agents/demo", managedConfig: { kind: "opencode-agent", configPath: discovery } });
+    const offload = await fixture.application.createPlan({ action: "offload", identities: ["default:@team/demo"], scope });
+    assert.ok(offload.items[0].paths.some((path) => path.path === discovery && path.effect === "delete"));
+    assert.ok(offload.items[0].paths.some((path) => path.path === journal));
+    fixture.installed[0].installedPath = ".offload/opencode/agents/demo";
+    const hotload = await fixture.application.createPlan({ action: "hotload", identities: ["default:@team/demo"], scope });
+    assert.ok(hotload.items[0].paths.some((path) => path.path === discovery && path.effect === "write"));
+    assert.ok(hotload.items[0].paths.some((path) => path.path === journal));
+  }
+});
+
 test("dashboard application expands group, sync, and configuration changes into server plans", async () => {
   const fixture = await applicationFixture();
   const group = await fixture.application.createPlan({ action: "install-group", group: "team", scope: "global" });
@@ -250,7 +269,7 @@ async function applicationFixture(options = {}) {
   let now = Date.parse("2026-08-08T00:00:00.000Z");
   const installedState = [];
   const initialPackage = pkg("demo", options.defaultPackage ? ["default"] : ["demo"]);
-  const basePackage = options.opencode ? { ...initialPackage, manifest: { ...initialPackage.manifest, platforms: ["opencode"] } } : initialPackage;
+  const basePackage = options.opencode ? { ...initialPackage, manifest: { ...initialPackage.manifest, platforms: ["opencode"], ...(options.agent ? { type: "agent", entrypoint: "agent.md" } : {}) } } : initialPackage;
   const catalog = [options.migration
     ? { ...pkg("new"), manifest: { ...pkg("new").manifest, migrations: [{ from: { name: "@team/old" } }] } }
     : options.mcp

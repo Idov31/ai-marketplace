@@ -11034,14 +11034,18 @@ var require_packageInstaller = __commonJS({
         }
         if (installed.platform === "opencode" && await this.storage.exists("global", ".config/opencode/opencode.jsonc"))
           throw new Error("OpenCode JSONC configuration exists; MCP configuration changes are not supported for JSONC.");
-        const existingContent = await this.readOptionalText("global", configPath2);
-        const nextContent = installed.platform === "opencode" ? (0, mcpConfig_1.editOpenCodeMcpServer)(existingContent, installed.id, void 0, managedMcpConfig2(installed)?.serverConfig) : installed.platform === "codex" ? (0, mcpConfig_1.removeCodexMcpServer)(existingContent, installed.id) : (0, mcpConfig_1.removeJsonMcpServer)(existingContent, installed.id, managedMcpConfig2(installed)?.serverConfig);
+        const removeServer = (content) => installed.platform === "opencode" ? (0, mcpConfig_1.editOpenCodeMcpServer)(content, installed.id, void 0, managedMcpConfig2(installed)?.serverConfig) : installed.platform === "codex" ? (0, mcpConfig_1.removeCodexMcpServer)(content, installed.id) : (0, mcpConfig_1.removeJsonMcpServer)(content, installed.id, managedMcpConfig2(installed)?.serverConfig);
+        removeServer(await this.readOptionalText("global", configPath2));
         if (installed.managedPayloadPath) {
           if (!installed.sourceId || installed.managedPayloadPath !== (0, pathPlanning_1.mcpPayloadRelativePath)(installed.platform, installed.sourceId, installed.id)) {
             throw new Error(`MCP package '${installed.id}' has an unexpected managed payload path and will not execute it.`);
           }
           await this.runMcpScript(installed.managedPayloadPath, mcpScripts_1.mcpUninstallScript, "uninstall", installed.platform);
         }
+        if (installed.platform === "opencode" && await this.storage.exists("global", ".config/opencode/opencode.jsonc"))
+          throw new Error("OpenCode JSONC configuration exists; MCP configuration changes are not supported for JSONC.");
+        const existingContent = await this.readOptionalText("global", configPath2);
+        const nextContent = removeServer(existingContent);
         if (nextContent !== void 0 && nextContent !== existingContent) {
           await this.writeText("global", configPath2, nextContent);
         }
@@ -11236,6 +11240,8 @@ var require_packageInstaller = __commonJS({
         const configPath2 = (0, pathPlanning_1.safeJoinRelative)(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${id}.md`);
         const owners = (await this.stateStore(scope).read()).packages.filter((item) => item.platform === "opencode" && item.type === "agent" && item.scope === scope && item.id === id);
         for (const owner of owners) {
+          if (owner.installedPath !== active && owner.installedPath !== offloaded)
+            throw new Error("OpenCode package has an unexpected managed path.");
           this.assertOpenCodeConfigRoot(owner);
           await this.assertOpenCodeAgentUnmodified(owner);
         }
@@ -11969,6 +11975,8 @@ var require_autoDiscovery = __commonJS({
           if (packageType === "mcp") {
             continue;
           }
+          if (platform === "opencode" && packageType === "agent")
+            continue;
           const root = platform === "opencode" && packageType === "skill" && options.scope === "global" ? ".config/opencode/skills" : (0, pathPlanning_1.installRootRelativePath)(platform, packageType, options.config.platformPathOverrides);
           await discoverRoot2(options, discovered, seen, diagnostics, platform, packageType, root, true);
           await discoverRoot2(options, discovered, seen, diagnostics, platform, packageType, (0, pathPlanning_1.offloadRootRelativePath)(platform, packageType), false);
@@ -15772,14 +15780,17 @@ var PackageInstaller = class {
       return;
     }
     if (installed.platform === "opencode" && await this.storage.exists("global", ".config/opencode/opencode.jsonc")) throw new Error("OpenCode JSONC configuration exists; MCP configuration changes are not supported for JSONC.");
-    const existingContent = await this.readOptionalText("global", configPath2);
-    const nextContent = installed.platform === "opencode" ? editOpenCodeMcpServer(existingContent, installed.id, void 0, managedMcpConfig(installed)?.serverConfig) : installed.platform === "codex" ? removeCodexMcpServer(existingContent, installed.id) : removeJsonMcpServer(existingContent, installed.id, managedMcpConfig(installed)?.serverConfig);
+    const removeServer = (content) => installed.platform === "opencode" ? editOpenCodeMcpServer(content, installed.id, void 0, managedMcpConfig(installed)?.serverConfig) : installed.platform === "codex" ? removeCodexMcpServer(content, installed.id) : removeJsonMcpServer(content, installed.id, managedMcpConfig(installed)?.serverConfig);
+    removeServer(await this.readOptionalText("global", configPath2));
     if (installed.managedPayloadPath) {
       if (!installed.sourceId || installed.managedPayloadPath !== mcpPayloadRelativePath(installed.platform, installed.sourceId, installed.id)) {
         throw new Error(`MCP package '${installed.id}' has an unexpected managed payload path and will not execute it.`);
       }
       await this.runMcpScript(installed.managedPayloadPath, mcpUninstallScript, "uninstall", installed.platform);
     }
+    if (installed.platform === "opencode" && await this.storage.exists("global", ".config/opencode/opencode.jsonc")) throw new Error("OpenCode JSONC configuration exists; MCP configuration changes are not supported for JSONC.");
+    const existingContent = await this.readOptionalText("global", configPath2);
+    const nextContent = removeServer(existingContent);
     if (nextContent !== void 0 && nextContent !== existingContent) {
       await this.writeText("global", configPath2, nextContent);
     }
@@ -15965,6 +15976,7 @@ var PackageInstaller = class {
     const configPath2 = safeJoinRelative(scope === "global" ? ".config/opencode/agents" : ".opencode/agents", `${id}.md`);
     const owners = (await this.stateStore(scope).read()).packages.filter((item) => item.platform === "opencode" && item.type === "agent" && item.scope === scope && item.id === id);
     for (const owner of owners) {
+      if (owner.installedPath !== active && owner.installedPath !== offloaded) throw new Error("OpenCode package has an unexpected managed path.");
       this.assertOpenCodeConfigRoot(owner);
       await this.assertOpenCodeAgentUnmodified(owner);
     }
@@ -16601,6 +16613,7 @@ async function discoverInstalledPackages(options) {
       if (packageType === "mcp") {
         continue;
       }
+      if (platform === "opencode" && packageType === "agent") continue;
       const root = platform === "opencode" && packageType === "skill" && options.scope === "global" ? ".config/opencode/skills" : installRootRelativePath(platform, packageType, options.config.platformPathOverrides);
       await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, root, true);
       await discoverRoot(options, discovered, seen, diagnostics, platform, packageType, offloadRootRelativePath(platform, packageType), false);
