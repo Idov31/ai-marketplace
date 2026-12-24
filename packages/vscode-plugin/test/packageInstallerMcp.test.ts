@@ -115,7 +115,8 @@ moduleLoader._load = function loadWithVscodeMock(request: string, parent: unknow
 describe("PackageInstaller MCP installs", () => {
   it("uses the custom OpenCode configuration root and preserves its identity", async () => {
     const previous = process.env.OPENCODE_CONFIG_DIR;
-    const customRoot = path.win32.join(os.homedir(), "opencode-custom-test");
+    const customRoot = path.join(os.homedir(), "opencode-custom-test");
+    assert.ok(path.isAbsolute(customRoot));
     process.env.OPENCODE_CONFIG_DIR = customRoot;
     try {
       const { installer, fs } = await createInstaller();
