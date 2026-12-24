@@ -139,8 +139,8 @@ export class NodeMarketplaceStorage implements MarketplaceStorage {
           await this.safeTarget(scope, `${toRelativePath}/${file.relativePath}`, true);
           await writeFile(destination, file.content, { flag: "wx", mode: 0o600 });
         }
-        await this.remove(scope, fromRelativePath);
       } catch (failure) { await this.remove(scope, toRelativePath).catch(() => undefined); throw failure; }
+      await this.remove(scope, fromRelativePath);
     }
   }
 
